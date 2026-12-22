@@ -7,3 +7,12 @@ app/build/
 .idea/
 *.iml
 .DS_Store
+
+# signing keys and their passwords never go in the repository
+keystore.properties
+*.keystore
+*.jks
+
+# built apps are published as releases, not committed
+*.apk
+*.aab

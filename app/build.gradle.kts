@@ -1,6 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Your signing key stays out of the repository: its details are read from keystore.properties,
+// which git ignores (see keystore.properties.example). Without that file, release builds are
+// signed with the debug key so the project still builds straight after cloning.
+val signing = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
 }
 
 android {
@@ -19,12 +29,13 @@ android {
     buildFeatures { compose = true }
 
     signingConfigs {
-        // A key kept with the project so every build you make installs over the previous one.
-        create("sideload") {
-            storeFile = rootProject.file("sideload.keystore")
-            storePassword = "airwave-sideload"
-            keyAlias = "airwave"
-            keyPassword = "airwave-sideload"
+        if (signing.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = rootProject.file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
         }
     }
     buildTypes {
@@ -32,7 +43,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("sideload")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     testOptions {
