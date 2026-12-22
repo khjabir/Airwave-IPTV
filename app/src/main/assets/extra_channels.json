@@ -1,0 +1,8 @@
+{
+  "about": "Additions on top of the iptv-org list. 'id' is the channel's iptv-org id (with or without the @feed part); leave it out to add a brand-new channel. 'streams' are tried along with the list's own links. 'youtube' adds a Watch on YouTube button. 'hidden' removes channels from the app.",
+  "channels": [
+    { "id": "ReporterTV.in", "youtube": "https://www.youtube.com/channel/UCFx1nseXKTc1Culiu3neeSQ/live" },
+    { "id": "24News.in", "youtube": "https://www.youtube.com/channel/UCup3etEdjyF1L3sRbU-rKLw/live" }
+  ],
+  "hidden": []
+}

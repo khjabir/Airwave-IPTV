@@ -1,0 +1,184 @@
+package com.airwave.iptv.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+data class RepoState(
+    /** Null only until the first list has been loaded or downloaded. */
+    val catalog: Catalog? = null,
+    val refreshing: Boolean = false,
+    /** Set when the last update failed; the previous list stays in use. */
+    val error: String? = null,
+)
+
+/**
+ * Keeps the channel list in step with iptv-org.
+ *
+ * On start it shows the list saved on the device, then asks iptv-org whether anything changed
+ * (at most every [STALE_AFTER_MS]). The server answers "unchanged" cheaply, so this costs almost
+ * nothing on days without edits and picks up new or repaired links on the days there are some.
+ */
+object Repo {
+    /** The published lists. Change these to point the app at a different playlist. */
+    const val PLAYLIST_URL = "https://iptv-org.github.io/iptv/index.m3u"
+    const val LANGUAGES_URL = "https://iptv-org.github.io/iptv/index.language.m3u"
+    const val STREAMS_URL = "https://iptv-org.github.io/api/streams.json"
+
+    /**
+     * Optional. The address of your own extra_channels.json (for example the raw file in your GitHub
+     * repository). When set, the app follows it like the lists above, so you can add a link or hide a
+     * channel without rebuilding the app. Left empty, the copy built into the app is used.
+     */
+    const val EXTRAS_URL = ""
+
+    private const val STALE_AFTER_MS = 6 * 60 * 60 * 1000L
+    private const val MIN_CHANNELS = 300
+
+    private val _state = MutableStateFlow(RepoState())
+    val state: StateFlow<RepoState> = _state
+
+    val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private lateinit var dir: File
+    private lateinit var prefs: SharedPreferences
+    private lateinit var appContext: Context
+    private var started = false
+    private var extras = Extras.NONE
+    /** The list as downloaded, before extras are laid over it. */
+    private var listed: List<Channel> = emptyList()
+
+    fun init(context: Context) {
+        if (started) return
+        started = true
+        dir = File(context.filesDir, "lists").apply { mkdirs() }
+        prefs = context.getSharedPreferences("lists", Context.MODE_PRIVATE)
+        appContext = context.applicationContext
+        scope.launch {
+            extras = Extras.load(appContext, File(dir, "extras.json"))
+            CatalogCache.read(File(dir, "catalog.bin"))?.let { (channels, at) ->
+                if (channels.size >= MIN_CHANNELS) publish(channels, at)
+            }
+            update(force = false)
+        }
+    }
+
+    private fun publish(channels: List<Channel>, at: Long) {
+        listed = channels
+        _state.update { it.copy(catalog = CatalogBuilder.organize(CatalogBuilder.applyExtras(channels, extras), at)) }
+    }
+
+    /** Called whenever the app comes to the front: checks only if the last check is old. */
+    fun refreshIfStale() {
+        if (started) scope.launch { update(force = false) }
+    }
+
+    /** Checks iptv-org now. Safe to call from anywhere; overlapping calls run one after another. */
+    fun refresh() {
+        scope.launch { update(force = true) }
+    }
+
+    private suspend fun update(force: Boolean): Unit = lock.withLock {
+        val have = _state.value.catalog != null
+        val now = System.currentTimeMillis()
+        if (!force && have && now - prefs.getLong("checked", 0) < STALE_AFTER_MS) return@withLock
+        _state.update { it.copy(refreshing = true, error = null) }
+        try {
+            val playlistChanged = fetch(PLAYLIST_URL, "index.m3u")
+            // The two extras add languages and backup streams. The app works without them.
+            val languagesChanged = runCatching { fetch(LANGUAGES_URL, "languages.m3u") }.getOrDefault(false)
+            val streamsChanged = runCatching { fetch(STREAMS_URL, "streams.json") }.getOrDefault(false)
+            val extrasChanged = EXTRAS_URL.isNotEmpty() && runCatching { fetch(EXTRAS_URL, "extras.json", minBytes = 2) }.getOrDefault(false)
+            if (extrasChanged) extras = Extras.load(appContext, File(dir, "extras.json"))
+            if (!have || playlistChanged || languagesChanged || streamsChanged) {
+                val channels = buildFromFiles()
+                if (channels.size < MIN_CHANNELS) throw IOException("The downloaded list looks incomplete")
+                CatalogCache.write(File(dir, "catalog.bin"), channels, now)
+                publish(channels, now)
+            } else {
+                publish(listed, now)
+                CatalogCache.write(File(dir, "catalog.bin"), listed, now)
+            }
+            prefs.edit().putLong("checked", now).apply()
+            _state.update { it.copy(refreshing = false, error = null) }
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(refreshing = false, error = "Couldn't reach the channel list. Check the internet connection and try again.")
+            }
+        }
+    }
+
+    /** Downloads [url] into [name] unless the server says our copy is current. Returns true when the file changed. */
+    private fun fetch(url: String, name: String, minBytes: Int = 1024): Boolean {
+        val file = File(dir, name)
+        val etag = prefs.getString("etag:$name", null)
+        val request = Request.Builder().url(url).apply {
+            if (etag != null && file.isFile) header("If-None-Match", etag)
+        }.build()
+        http.newCall(request).execute().use { response ->
+            if (response.code == 304) return false
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code} for $name")
+            val body = response.body
+            val tmp = File(dir, "$name.tmp")
+            tmp.outputStream().use { out -> body.byteStream().copyTo(out, 1 shl 16) }
+            if (tmp.length() < minBytes) { tmp.delete(); throw IOException("$name is too small to be real") }
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            prefs.edit().putString("etag:$name", response.header("ETag")).apply()
+            return true
+        }
+    }
+
+    private fun buildFromFiles(): List<Channel> = buildFrom(
+        File(dir, "index.m3u"),
+        File(dir, "languages.m3u").takeIf { it.isFile },
+        File(dir, "streams.json").takeIf { it.isFile },
+    )
+
+    /** Pure function of the three downloaded files; also what the tests run against real data. */
+    fun buildFrom(playlist: File, languageIndex: File?, streamsJson: File?): List<Channel> {
+        val main = ArrayList<M3uEntry>(16_000)
+        playlist.bufferedReader().use { r -> M3uParser.parse(r) { main += it } }
+
+        val languages = HashMap<String, MutableList<String>>()
+        if (languageIndex != null) try {
+            languageIndex.bufferedReader().use { r ->
+                M3uParser.parse(r) { e ->
+                    if (e.group.isNotEmpty() && !e.group.equals("Undefined", true)) {
+                        val name = CatalogBuilder.languageName(e.group)
+                        val list = languages.getOrPut(e.url) { ArrayList(1) }
+                        if (name !in list) list += name
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            languages.clear() // carry on without languages rather than with half of them
+        }
+
+        val records = ArrayList<StreamRecord>(24_000)
+        if (streamsJson != null) runCatching {
+            streamsJson.bufferedReader().use { r -> StreamsJson.parse(r) { records += it } }
+        }.onFailure { records.clear() }
+
+        return CatalogBuilder.merge(main, languages, records)
+    }
+}

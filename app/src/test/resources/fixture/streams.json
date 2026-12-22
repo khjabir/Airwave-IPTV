@@ -1,0 +1,8 @@
+[
+  {"channel":"AsianetMovies.in","feed":"SD","title":"Asianet Movies","url":"https://streams.example.org/asianet-movies/index.m3u8","quality":"1080p","labels":["Geo-blocked"],"user_agent":null,"referrer":null},
+  {"channel":"AsianetMovies.in","feed":"SD","title":"Asianet Movies","url":"https://backup.example.org/asianet-movies/a.m3u8","quality":"720p","labels":[],"user_agent":"Backup/1.0","referrer":null},
+  {"channel":"AsianetMovies.in","feed":"SD","title":"Asianet Movies","url":"https://backup.example.org/asianet-movies/b.m3u8","quality":"576p","labels":[],"user_agent":null,"referrer":"https://backup.example.org/"},
+  {"channel":"AsianetMovies.in","feed":"HD","title":"Asianet Movies HD","url":"https://other-feed.example.org/hd.m3u8","quality":"1080p","labels":[],"user_agent":null,"referrer":null},
+  {"channel":null,"feed":null,"title":"Village Cable (480p)","url":"https://streams.example.org/village/index.m3u8","quality":"480p","labels":["Not 24/7"],"user_agent":null,"referrer":null,"some_future_field":{"nested":[1,2,3]}},
+  {"channel":null,"feed":null,"title":"Village Cable","url":"https://streams.example.org/village/backup.m3u8","quality":null,"labels":[],"user_agent":null,"referrer":null}
+]

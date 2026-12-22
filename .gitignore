@@ -1,0 +1,9 @@
+# machine-specific and generated
+local.properties
+.gradle/
+.kotlin/
+build/
+app/build/
+.idea/
+*.iml
+.DS_Store

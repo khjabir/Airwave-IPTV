@@ -1,0 +1,27 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="AsianetMovies.in@SD" tvg-logo="https://example.org/asianet-movies.png" group-title="Movies",Asianet Movies (1080p) [Geo-blocked]
+https://streams.example.org/asianet-movies/index.m3u8
+#EXTINF:-1 tvg-id="MazhavilManorama.in@HD" tvg-logo="https://example.org/mazhavil.png" group-title="Entertainment",Mazhavil Manorama HD (1080p)
+https://streams.example.org/mazhavil/index.m3u8
+#EXTINF:-1 tvg-id="ManoramaNews.in@SD" tvg-logo="https://example.org/manorama-news.png" group-title="News",Manorama News (720p)
+https://streams.example.org/manorama-news/index.m3u8
+#EXTINF:-1 tvg-id="RajMusixMalayalam.in@SD" tvg-logo="" group-title="Music",Raj Musix Malayalam (576p) [Not 24/7]
+http://streams.example.org/raj-musix/playlist.m3u8
+#EXTINF:-1 tvg-id="9XM.in@SD" tvg-logo="https://example.org/9xm.png" group-title="Music",9XM
+https://streams.example.org/9xm/index.m3u8
+#EXTINF:-1 tvg-id="SunTV.in@SD" tvg-logo="https://example.org/sun.png" group-title="Entertainment;General",Sun TV (720p)
+https://streams.example.org/sun/index.m3u8
+#EXTINF:-1 tvg-id="AajTak.in@SD" tvg-logo="https://example.org/aajtak.png" group-title="News",Aaj Tak (1080p)
+https://streams.example.org/aajtak/index.m3u8
+#EXTINF:-1 tvg-id="FilmRiseClassics.us@SD" tvg-logo="https://example.org/filmrise.png" group-title="Classic;Movies",FilmRise Classics (720p)
+https://streams.example.org/filmrise/index.m3u8
+#EXTINF:-1 tvg-id="BBCNews.uk@SD" tvg-logo="https://example.org/bbc.svg" http-referrer="https://player.example.org/" http-user-agent="Mozilla/5.0 Test" group-title="News",BBC News (720p) [Geo-blocked]
+#EXTVLCOPT:http-referrer=https://player.example.org/
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 Test
+https://streams.example.org/bbc/index.m3u8
+#EXTINF:-1 tvg-id="TV5MondeInfo.fr@SD" tvg-logo="https://example.org/tv5.png" group-title="News",TV5Monde Info (1080p)
+https://streams.example.org/tv5/index.m3u8
+#EXTINF:-1 tvg-id="NightOwl.us@SD" tvg-logo="" group-title="XXX",Night Owl
+https://streams.example.org/nightowl/index.m3u8
+#EXTINF:-1 tvg-id="LocalAccess.us@SD" tvg-logo="" group-title="Undefined",Local, Access "Channel" (480p)
+https://streams.example.org/local/index.m3u8
