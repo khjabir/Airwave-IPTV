@@ -1,0 +1,870 @@
+// Airwave IPTV in the browser: fetching the lists, the screens, and focus that works with a TV
+// remote, a keyboard, a mouse or a finger. How channels are sorted lives in catalog.js.
+
+import * as C from "./catalog.js";
+import { Player } from "./player.js";
+import { REPO_URL } from "/assets/config.js";
+
+// The same three files the Android app reads. They are rebuilt by iptv-org, so the app follows them.
+const SOURCES = {
+  main: "https://iptv-org.github.io/iptv/index.m3u",
+  languages: "https://iptv-org.github.io/iptv/index.language.m3u",
+  streams: "https://iptv-org.github.io/api/streams.json",
+  extras: "/tv/extra_channels.json",
+};
+const LISTS = "airwave-lists-v1";
+const STALE_MS = 6 * 60 * 60_000;
+const KEY_CHECKED = "airwave.checked", KEY_FAV = "airwave.favourites", KEY_RECENT = "airwave.recents";
+const MAX_RECENTS = 30;
+const GRID_PAGE = 150;
+const TABS = ["home", "browse", "favourites", "search", "settings"];
+const HTTPS_ONLY = location.protocol === "https:";
+
+const $ = (id) => document.getElementById(id);
+const appEl = $("app"), rail = $("rail"), content = $("content"), playerEl = $("player");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const wide = matchMedia("(min-width: 900px)");
+const looksLikeTv = /\b(smart-?tv|tizen|web0s|webos|bravia|aft[a-z]|crkey|googletv|android tv|hbbtv|netcast|viera)\b/i.test(navigator.userAgent) || /\bTV\b/.test(navigator.userAgent);
+
+const state = {
+  catalog: null, total: 0, appOnly: 0, error: null, refreshing: false,
+  favourites: [], recents: [], keys: false, tab: "home", browse: "categories", query: "", listKey: null,
+};
+let favSet = new Set();
+let installEvent = null;
+let returnFocus = null;
+
+// ------------------------------------------------------------------ helpers
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "data") for (const [dk, dv] of Object.entries(v)) el.dataset[dk] = dv;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  el.append(...children.flat().filter((c) => c != null && c !== false));
+  return el;
+}
+
+function icon(path) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", path); svg.append(p);
+  return svg;
+}
+const ICON = {
+  back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
+  heart: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
+  refresh: "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z",
+  search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+  download: "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
+};
+
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window: lives for this visit only */ } },
+};
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+const count = (n) => `${n.toLocaleString("en")} ${n === 1 ? "channel" : "channels"}`;
+
+function formatWhen(time) {
+  const minutes = Math.floor((Date.now() - time) / 60_000);
+  if (minutes < 2) return "just now";
+  if (minutes < 60) return `${minutes} minutes ago`;
+  if (minutes < 120) return "an hour ago";
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} hours ago`;
+  return new Date(time).toLocaleDateString("en", { day: "numeric", month: "long" });
+}
+
+function describe(c) {
+  const out = [];
+  if (c.categories.length) out.push(c.categories.slice(0, 2).map(C.categoryTitle).join(", "));
+  if (c.languages.length) out.push(c.languages.slice(0, 2).join(", "));
+  if (c.country) out.push([C.flag(c.country), C.countryName(c.country)].filter(Boolean).join(" "));
+  return out;
+}
+const caution = (c) => (c.geo ? "May only play in its home country" : c.part ? "Not on air all day" : null);
+
+let toastTimer = 0;
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text; el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+}
+
+// ------------------------------------------------------- the channel lists
+
+async function listCache() { try { return await caches.open(LISTS); } catch { return null; } }
+
+async function readSaved(cache) {
+  const out = { at: store.get(KEY_CHECKED, 0) };
+  for (const [name, url] of Object.entries(SOURCES)) {
+    try { const hit = cache && await cache.match(url); out[name] = hit ? await hit.text() : null; } catch { out[name] = null; }
+  }
+  return out;
+}
+
+async function save(cache, texts) {
+  if (!cache) return;
+  for (const [name, url] of Object.entries(SOURCES)) {
+    try { if (texts[name] != null) await cache.put(url, new Response(texts[name])); } catch { /* storage full: the next visit downloads again */ }
+  }
+}
+
+async function download(url) {
+  // "no-cache" still lets the browser send If-None-Match, so an unchanged file costs a few hundred bytes.
+  const response = await fetch(url, { cache: "no-cache", credentials: "omit" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
+
+/** Parses in steps with a breath between them, so the page stays responsive on slow devices. */
+async function build(texts) {
+  const main = C.parseM3u(texts.main);
+  await pause();
+  const languages = texts.languages ? C.languagesByUrl(C.parseM3u(texts.languages)) : new Map();
+  await pause();
+  let records = [];
+  try { if (texts.streams) records = JSON.parse(texts.streams); } catch { /* optional file */ }
+  let channels = C.merge(main, languages, Array.isArray(records) ? records : []);
+  if (!channels.length) throw new Error("The channel list came back empty");
+  try { if (texts.extras) channels = C.applyExtras(channels, C.parseExtras(texts.extras)); } catch { /* optional file */ }
+  await pause();
+  const playable = C.forBrowser(channels, HTTPS_ONLY);
+  return { catalog: C.organize(playable, texts.at || Date.now()), total: channels.length, appOnly: channels.length - playable.length };
+}
+
+/** Fetches the lists again and rebuilds only if something in them changed. Returns "changed", "same" or "failed". */
+async function refresh() {
+  if (state.refreshing) return "busy";
+  state.refreshing = true; renderSettings();
+  let result = "same";
+  try {
+    const cache = await listCache();
+    const old = await readSaved(cache);
+    const [main, languages, streams, extras] = await Promise.all([
+      download(SOURCES.main), // the one file the app cannot do without
+      download(SOURCES.languages).catch(() => old.languages),
+      download(SOURCES.streams).catch(() => old.streams),
+      download(SOURCES.extras).catch(() => old.extras),
+    ]);
+    if (!main.includes("#EXTINF")) throw new Error("That wasn't a channel list");
+    const at = Date.now();
+    const changed = main !== old.main || languages !== old.languages || streams !== old.streams || extras !== old.extras;
+    if (changed || !state.catalog) {
+      const built = await build({ main, languages, streams, extras, at });
+      await save(cache, { main, languages, streams, extras });
+      store.set(KEY_CHECKED, at);
+      state.error = null;
+      apply(built);
+      result = "changed";
+    } else {
+      store.set(KEY_CHECKED, at);
+      state.catalog.updatedAt = at;
+      state.error = null;
+    }
+  } catch (e) {
+    result = "failed";
+    state.error = state.catalog
+      ? "Couldn't reach the channel list just now. Showing the copy saved on this device."
+      : "Couldn't fetch the channel list. Check the connection and try again.";
+    if (!state.catalog) bootError();
+  } finally {
+    state.refreshing = false;
+    renderSettings();
+    const el = document.activeElement;
+    renderSpot(el && el.channel && screens.home.contains(el) ? el.channel : null);
+  }
+  return result;
+}
+
+function bootError() {
+  const again = h("button", { class: "pill", data: { focus: "", act: "refresh" }, type: "button" }, icon(ICON.refresh), "Try again");
+  $("boot").replaceChildren(h("h2", { class: "heading", text: "No channel list yet" }), h("p", { text: state.error }), again);
+  if (state.keys) focus(again);
+}
+
+// ----------------------------------------------------------- user's lists
+
+function loadUser() {
+  const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  state.favourites = ids(store.get(KEY_FAV, []));
+  state.recents = ids(store.get(KEY_RECENT, []));
+  favSet = new Set(state.favourites);
+}
+const channelsOf = (ids) => ids.map((id) => state.catalog.channel(id)).filter(Boolean);
+
+function toggleFavourite(c) {
+  const at = state.favourites.indexOf(c.id);
+  const added = at < 0;
+  if (added) state.favourites.unshift(c.id); else state.favourites.splice(at, 1);
+  favSet = new Set(state.favourites);
+  store.set(KEY_FAV, state.favourites);
+  for (const el of document.querySelectorAll(".card")) if (el.channel && el.channel.id === c.id) el.classList.toggle("fav", added);
+  toast(added ? "Added to Favourites" : "Removed from Favourites");
+  keepingFocus(() => { renderUserRows(); renderFavourites(); if (state.listKey === "fav") renderList(true); });
+  return added;
+}
+
+function remember(c) {
+  state.recents = [c.id, ...state.recents.filter((id) => id !== c.id)].slice(0, MAX_RECENTS);
+  store.set(KEY_RECENT, state.recents);
+  renderUserRows(); renderFavourites();
+}
+
+// ------------------------------------------------------------------ pieces
+
+const TINTS = ["#1f5a5e", "#7a4a1f", "#5a2f4f", "#2f4a7a", "#3f5f2f", "#7a3a2f", "#4a3f7a", "#1f6a4a"];
+function tint(name) { let n = 0; for (const ch of name) n = (n * 31 + ch.codePointAt(0)) >>> 0; return TINTS[n % TINTS.length]; }
+function initialsOf(name) {
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const letters = words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...(words[0] || "?")].slice(0, 2).join("");
+  return letters.toUpperCase();
+}
+
+/** The channel's logo on a light plate, or its initials when there is no logo or it fails to load. */
+function plate(c) {
+  const el = h("span", { class: "plate" });
+  const heart = h("span", { class: "heart" }, icon(ICON.heart));
+  const initials = () => { el.classList.add("initials"); el.style.background = tint(c.name); el.replaceChildren(initialsOf(c.name), heart); };
+  if (c.logo) {
+    const img = h("img", { alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+    img.onerror = initials;
+    img.src = c.logo;
+    el.append(img, heart);
+  } else initials();
+  return el;
+}
+
+function card(c) {
+  const el = h("button", { class: favSet.has(c.id) ? "card fav" : "card", type: "button", title: c.name, data: { focus: "", id: c.id } },
+    plate(c), h("span", { class: "name", text: c.name }));
+  el.channel = c;
+  return el;
+}
+
+function moreCard(group) {
+  return h("button", { class: "card more", type: "button", data: { focus: "", go: `#/list/${encodeURIComponent(group.key)}` } },
+    h("span", { class: "plate" }, "See all", h("small", { text: count(group.channels.length) })), h("span", { class: "name", text: group.title }));
+}
+
+/** One horizontal row. Cards are added by fill(), so a long Home can appear before all of it is built. */
+function row(group) {
+  const list = group.channels, shown = list.slice(0, group.preview || 24);
+  const track = h("div", { class: "track", data: { group: "" } });
+  track.queue = list;
+  const more = list.length > shown.length;
+  const el = h("section", { class: "row", data: { key: group.key } },
+    h("div", { class: "row-head" },
+      h("h2", { class: "title", text: group.title }),
+      group.section && h("span", { class: "dim", text: group.section }),
+      more ? h("a", { class: "faint", href: `#/list/${encodeURIComponent(group.key)}`, text: `See all ${list.length.toLocaleString("en")}` })
+        : h("span", { class: "faint", text: String(list.length) })),
+    track);
+  el.fill = () => { el.fill = null; track.append(...shown.map(card)); if (more) track.append(moreCard(group)); };
+  return el;
+}
+
+/** A grid that grows as you reach its end, so a list of thousands opens at once. */
+function grid(list, key) {
+  const el = h("div", { class: "grid", data: { key } });
+  el.queue = list;
+  let shown = 0, watcher = null;
+  const sentinel = h("div", { class: "grid-title", style: "height:1px" });
+  el.append(sentinel);
+  el.grow = () => {
+    if (shown >= list.length) return false;
+    const next = list.slice(shown, shown + GRID_PAGE).map(card);
+    shown += next.length;
+    sentinel.before(...next);
+    if (shown >= list.length) { sentinel.remove(); if (watcher) watcher.disconnect(); }
+    return true;
+  };
+  el.grow();
+  if (shown < list.length) {
+    requestAnimationFrame(() => { // once it is on the page, so it can watch its own scrolling screen
+      if (!sentinel.isConnected) return;
+      watcher = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) el.grow(); }, { root: el.closest(".screen"), rootMargin: "900px" });
+      watcher.observe(sentinel);
+    });
+  }
+  return el;
+}
+
+const notice = (title, text, ...more) => h("div", { class: "notice" }, h("h2", { class: "heading", text: title }), h("p", { text }), ...more);
+const screenHead = (title, sub) => h("header", { class: "screen-head" }, h("h1", { class: "display", text: title }), sub && h("p", { class: "dim", text: sub }));
+
+// ----------------------------------------------------------------- screens
+
+const screens = {};
+for (const name of [...TABS, "list"]) {
+  screens[name] = h("section", { class: "screen", inert: true, data: { screen: name } });
+  content.append(screens[name]);
+}
+let current = null;
+
+const spot = h("header", { class: "spot" });
+const userRows = h("div"), homeRows = h("div");
+
+function renderHome() {
+  screens.home.replaceChildren(spot, userRows, homeRows);
+  renderSpot();
+  renderUserRows();
+  const rows = state.catalog.home.map(row);
+  homeRows.replaceChildren(...rows);
+  // The first rows now, the rest in the gaps between frames.
+  let i = 0;
+  const step = () => {
+    for (const end = Math.min(rows.length, i + 5); i < end; i++) if (rows[i].fill) rows[i].fill();
+    if (i < rows.length) setTimeout(step, 25);
+  };
+  step();
+}
+
+/** The line at the top of Home: the channel under the highlight, or what the app is showing. */
+function renderSpot(c = null) {
+  if (!state.catalog) return;
+  const brand = h("a", { class: "spot-brand", href: "/", "aria-label": "About Airwave IPTV" }, h("img", { src: "/assets/icons/mark.png", alt: "" }));
+  const meta = h("div", { class: "meta one-line" });
+  if (c) {
+    for (const part of describe(c)) meta.append(h("span", { class: "dim", text: part }));
+    if (caution(c)) meta.append(h("span", { class: "caution", text: caution(c) }));
+  } else {
+    meta.append(h("span", { class: "dim", text: `${count(state.catalog.channels.length)}, list checked ${formatWhen(state.catalog.updatedAt)}` }));
+  }
+  spot.replaceChildren(h("div", { class: "spot-line" }, brand, h("h1", { class: "display one-line", text: c ? c.name : "Airwave IPTV" })), meta);
+}
+
+/** Rows that belong to this device: what was watched last, and Favourites. */
+function renderUserRows() {
+  if (!state.catalog) return;
+  const rows = [];
+  const recents = channelsOf(state.recents), favourites = channelsOf(state.favourites);
+  if (recents.length) rows.push(row({ key: "recent", title: "Watch again", channels: recents, preview: 12 }));
+  if (favourites.length) rows.push(row({ key: "fav", title: "Favourites", channels: favourites, preview: 40 }));
+  for (const r of rows) r.fill();
+  userRows.replaceChildren(...rows);
+}
+
+function renderBrowse() {
+  const groups = { categories: state.catalog.categories, languages: state.catalog.languages, countries: state.catalog.countries }[state.browse];
+  const pills = h("div", { class: "pills", data: { group: "" } }, ["categories", "languages", "countries"].map((name) =>
+    h("button", { class: name === state.browse ? "pill selected" : "pill", type: "button", data: { focus: "", act: "browse", browse: name }, text: name[0].toUpperCase() + name.slice(1) })));
+  const tile = (g) => h("button", { class: "tile", type: "button", data: { focus: "", go: `#/list/${encodeURIComponent(g.key)}` } },
+    g.badge && h("span", { class: "flag", text: g.badge }),
+    h("span", null, h("b", { text: g.title }), h("small", { text: count(g.channels.length) })));
+  const all = state.browse === "categories" ? [tile(state.catalog.group("all"))] : [];
+  screens.browse.replaceChildren(screenHead("Browse"), pills, h("div", { class: "tiles" }, ...all, ...groups.map(tile)));
+}
+
+function renderFavourites() {
+  if (!state.catalog) return;
+  const favourites = channelsOf(state.favourites), recents = channelsOf(state.recents);
+  const parts = [screenHead("Favourites", favourites.length ? count(favourites.length) : null)];
+  if (favourites.length) parts.push(grid(favourites, "fav"));
+  else parts.push(notice("Nothing kept yet", wide.matches
+    ? "Hold Enter or OK on any channel to keep it here. With a mouse, right-click it."
+    : "Touch and hold any channel to keep it here."));
+  if (recents.length) parts.push(h("header", { class: "screen-head" }, h("h2", { class: "heading", text: "Watch again" })), grid(recents, "recent"));
+  screens.favourites.replaceChildren(...parts);
+}
+
+let searchInput = null, searchResults = null, searchTimer = 0;
+function renderSearch() {
+  searchInput = h("input", { type: "search", placeholder: "Channel name", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", "aria-label": "Search channels", data: { focus: "" } });
+  searchInput.value = state.query;
+  searchInput.addEventListener("input", () => {
+    state.query = searchInput.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderResults, 120);
+  });
+  searchResults = h("div");
+  screens.search.replaceChildren(screenHead("Search"), h("label", { class: "search-box" }, icon(ICON.search), searchInput), searchResults);
+  renderResults();
+}
+
+function renderResults() {
+  const q = state.query.trim();
+  if (!q) return searchResults.replaceChildren(h("p", { class: "prose dim", text: `Type any part of a channel's name. There are ${count(state.catalog.channels.length)} to look through.` }));
+  const found = C.search(state.catalog, q);
+  if (!found.length) return searchResults.replaceChildren(notice("No channel by that name", `Nothing in the list matches "${q}". Try fewer letters.`));
+  searchResults.replaceChildren(h("p", { class: "prose dim", text: found.length >= 300 ? "Showing the first 300 matches" : count(found.length) }), grid(found, "search"));
+}
+
+function renderSettings() {
+  if (!state.catalog) return;
+  const el = screens.settings, c = state.catalog;
+  const hadFocus = el.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const p = (text, cls) => h("p", { class: cls, text });
+  const install = standalone ? [p("Airwave is installed on this device.")]
+    : installEvent ? [p("Put Airwave on your home screen or app list. It opens full screen, without the browser around it."),
+        h("div", { class: "line" }, h("button", { class: "pill", type: "button", data: { focus: "", act: "install" }, text: "Install Airwave" }))]
+    : [p("In Chrome or Edge, open the browser menu and choose Install or Add to Home screen. On an iPhone or iPad, tap Share, then Add to Home Screen.")];
+  const prose = h("div", { class: "prose" },
+    h("h2", { text: "Channel list" }),
+    p("Channels and their links come from the public iptv-org list. Airwave checks it every few hours while it is open, so anything added, repaired or removed there changes here too."),
+    p(`${count(c.channels.length)}, last checked ${formatWhen(c.updatedAt)}`, "plain"),
+    state.error && p(state.error, "bad"),
+    h("div", { class: "line" },
+      h("button", { class: "pill", type: "button", data: { focus: "", act: "refresh" } }, icon(ICON.refresh), state.refreshing ? "Checking" : "Check for changes now"),
+      state.refreshing && h("span", { class: "spinner small" })),
+
+    h("h2", { text: "In a browser" }),
+    p(state.appOnly > 0
+      ? `${count(state.appOnly)} from the full list of ${state.total.toLocaleString("en")} are left out here: web pages may not play plain http or DASH streams. Some of the rest won't start either, when a broadcaster's server turns browsers away.`
+      : "Some channels won't start in a browser, when a broadcaster's server turns web pages away or expects an app."),
+    p("The Android app has neither limit and runs on phones and Android TV."),
+    h("div", { class: "line" }, h("a", { class: "pill", href: "/#download", data: { focus: "" } }, icon(ICON.download), "Get the Android app")),
+
+    h("h2", { text: "Install" }),
+    ...install,
+
+    h("h2", { text: "Good to know" }),
+    p("Hold Enter or OK on a channel to add it to Favourites; with a mouse, right-click it; on a touch screen, touch and hold. While watching, Up and Down change channel and Enter opens the channel list. Streams are run by the broadcasters, so some will be offline or limited to their own country at times."),
+
+    h("h2", { text: "About" }),
+    h("p", null, "Airwave IPTV is open source under the MIT licence. It hosts no video: every stream comes straight from its broadcaster. ",
+      h("a", { href: "/", text: "About the project" }), " · ", h("a", { href: REPO_URL, target: "_blank", rel: "noopener", text: "Source on GitHub" })),
+  );
+  el.replaceChildren(screenHead("Settings"), prose);
+  if (hadFocus && state.keys) { const again = el.querySelector(`[data-act="${hadFocus}"]`); if (again) focus(again); }
+}
+
+function groupFor(key) {
+  if (key === "fav") return { key, title: "Favourites", channels: channelsOf(state.favourites) };
+  if (key === "recent") return { key, title: "Watch again", channels: channelsOf(state.recents) };
+  return state.catalog.group(key);
+}
+
+function renderList(keepScroll = false) {
+  const group = state.listKey && groupFor(state.listKey);
+  const el = screens.list, top = el.scrollTop;
+  if (!group) return el.replaceChildren(notice("That list isn't here any more", "The channel list changed since this page was opened.",
+    h("button", { class: "pill", type: "button", data: { focus: "", go: "#/browse" }, text: "Browse channels" })));
+  const back = h("button", { class: "round", type: "button", "aria-label": "Back", data: { focus: "", act: "back" } }, icon(ICON.back));
+  const head = h("header", { class: "screen-head list-head" }, back,
+    h("div", null, h("h1", { class: "display one-line", text: [group.badge, group.title].filter(Boolean).join(" ") }), h("p", { class: "dim", text: count(group.channels.length) })));
+  el.replaceChildren(head, group.channels.length ? grid(group.channels, "list") : notice("Nothing here yet", "This list is empty."));
+  el.scrollTop = keepScroll ? top : 0;
+  el._last = null;
+}
+
+function renderAll() {
+  renderHome(); renderBrowse(); renderFavourites(); renderSearch(); renderSettings();
+  if (state.listKey) renderList(true);
+}
+
+/** Puts a freshly built catalogue on screen. */
+function apply(built) {
+  const first = !state.catalog;
+  state.catalog = built.catalog; state.total = built.total; state.appOnly = built.appOnly;
+  $("boot")?.remove();
+  if (first) { renderAll(); route(true); if (state.keys && !player.isOpen) focusDefault(); }
+  else keepingFocus(renderAll);
+}
+
+/** Runs a redraw, then puts the highlight back on the same channel (or as near as it can). */
+function keepingFocus(redraw) {
+  const active = document.activeElement;
+  const inApp = active && appEl.contains(active) && active !== document.body && !rail.contains(active);
+  const holder = inApp && active.closest(".track, .grid");
+  const where = inApp && {
+    screen: active.closest(".screen"), id: active.dataset.id,
+    key: holder ? (holder.dataset.key || holder.closest(".row")?.dataset.key) : null,
+    index: holder ? [...holder.children].indexOf(active) : -1,
+  };
+  const typing = isTyping(active);
+  redraw();
+  if (typing && !active.isConnected && searchInput) { searchInput.focus({ preventScroll: true }); return; } // mid-word in Search
+  if (!where || !state.keys || (active.isConnected && document.activeElement === active)) return;
+  const scope = where.screen && where.screen.isConnected ? where.screen : current;
+  let target = null;
+  if (where.key) {
+    const again = [...scope.querySelectorAll(".track, .grid")].find((el) => (el.dataset.key || el.closest(".row")?.dataset.key) === where.key);
+    if (again) {
+      const cards = [...again.querySelectorAll("[data-focus]")];
+      target = cards.find((el) => el.dataset.id === where.id) || cards[Math.min(where.index, cards.length - 1)] || null;
+    }
+  }
+  focus(target || entryOf(scope) || activeTab());
+}
+
+function show(name) {
+  const target = screens[name];
+  if (name !== "list") { state.tab = name; for (const tab of rail.querySelectorAll(".tab")) tab.classList.toggle("active", tab.dataset.tab === name); }
+  if (current === target) return;
+  current = target;
+  for (const el of Object.values(screens)) el.toggleAttribute("inert", el !== target);
+  if (name === "home") renderSpot();
+  if (state.keys && !rail.contains(document.activeElement)) focusDefault();
+}
+
+// ----------------------------------------------------------------- routing
+
+function go(hash, { replace = false } = {}) {
+  if (location.hash !== hash) {
+    const n = (history.state && history.state.n) || 0;
+    if (replace) history.replaceState({ n }, "", hash); else history.pushState({ n: n + 1 }, "", hash);
+  }
+  route();
+}
+const canGoBack = () => Boolean(history.state && history.state.n > 0);
+const tabHash = (name) => (name === "home" ? "#/" : `#/${name}`);
+const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+let routed = null;
+function route(force = false) {
+  if (!state.catalog) return;
+  if (!force && routed === location.hash) return;
+  routed = location.hash;
+  const [name = "", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  const arg = decode(rest.join("/"));
+  if (name === "watch") return watch(arg);
+  if (player.isOpen) closePlayer();
+  if (name === "list") {
+    if (state.listKey !== arg) { state.listKey = arg; renderList(); }
+    return show("list");
+  }
+  show(TABS.includes(name) ? name : "home");
+}
+
+/** Opens the channel named in the address, for a shared link or the Forward button. */
+function watch(id) {
+  if (player.isOpen && player.channel.id === id) return;
+  const c = state.catalog.channel(id);
+  if (!c) { toast("That channel isn't in the list any more"); return go("#/", { replace: true }); }
+  if (!current) show("home");
+  const group = state.catalog.home.find((g) => g.channels.includes(c));
+  const queue = group ? group.channels : [c];
+  openPlayer(queue, Math.max(0, queue.indexOf(c)));
+}
+
+function play(queue, index) {
+  openPlayer(queue, index);
+  const hash = `#/watch/${encodeURIComponent(queue[index].id)}`;
+  history.pushState({ n: ((history.state && history.state.n) || 0) + 1 }, "", hash);
+  routed = hash;
+}
+
+function openPlayer(queue, index) {
+  const active = document.activeElement;
+  returnFocus = active && appEl.contains(active) && active !== document.body ? active : null;
+  appEl.toggleAttribute("inert", true);
+  player.open(queue, index);
+  document.title = `${queue[index].name} on Airwave IPTV`;
+}
+
+function closePlayer() {
+  player.close();
+  document.title = "Airwave IPTV";
+  appEl.toggleAttribute("inert", false);
+  if (state.keys) focus(returnFocus && returnFocus.isConnected && visible(returnFocus) ? returnFocus : entryOf(current) || activeTab());
+  returnFocus = null;
+}
+
+const player = new Player({
+  card, plate, describe, caution,
+  isFavourite: (id) => favSet.has(id),
+  toggleFavourite,
+  onPlayed: remember,
+  onChannel: (c) => {
+    const hash = `#/watch/${encodeURIComponent(c.id)}`;
+    history.replaceState(history.state, "", hash); routed = hash; // changing channel is not a new page: Back still leaves in one step
+    document.title = `${c.name} on Airwave IPTV`;
+  },
+  requestClose: () => (canGoBack() ? history.back() : go("#/", { replace: true })),
+  focus: (el) => focus(el),
+  keysMode: () => state.keys,
+});
+
+// ------------------------------------------------------------------- focus
+
+function visible(el) { return !el.closest("[inert], [hidden]") && el.getClientRects().length > 0; }
+const focusables = (root) => [...root.querySelectorAll("[data-focus]")].filter(visible);
+const firstIn = (root) => (root ? focusables(root)[0] || null : null);
+/** Where the highlight lands on entering a screen: where it last was, else the first thing that isn't the Back button. */
+const entryOf = (screen) => remembered(screen) || (screen && focusables(screen).find((el) => el.dataset.act !== "back")) || firstIn(screen);
+const activeTab = () => rail.querySelector(".tab.active") || rail.querySelector(".tab");
+const remembered = (holder) => (holder && holder._last && holder._last.isConnected && visible(holder._last) ? holder._last : null);
+
+function setKeys(on) {
+  if (state.keys === on) return;
+  state.keys = on;
+  document.body.classList.toggle("keys", on);
+  const active = document.activeElement;
+  if (!on && active && active.matches("[data-focus]:not(input)")) active.blur(); // a mouse or finger leaves no highlight behind
+}
+
+function focus(el, instant = false) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  reveal(el, instant);
+}
+
+function focusDefault() {
+  if (player.isOpen) return focus((player.panel && player.currentCard()) || firstIn(playerEl));
+  focus(entryOf(current) || activeTab());
+}
+
+/** Scrolls so the highlighted item sits comfortably in view: rows keep their place under the header. */
+function reveal(el, instant) {
+  const behavior = instant || reducedMotion.matches ? "auto" : "smooth";
+  const track = el.closest(".track");
+  if (track) {
+    const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
+    const left = el.offsetLeft, right = left + el.offsetWidth, margin = el.offsetWidth * 0.8;
+    let to = track.scrollLeft;
+    if (left - pad - margin < to) to = Math.max(0, left - pad - margin);
+    else if (right + margin > to + track.clientWidth) to = right + margin - track.clientWidth;
+    if (to !== track.scrollLeft) track.scrollTo({ left: to, behavior });
+  }
+  const screen = el.closest(".screen");
+  if (!screen) return;
+  const rowEl = el.closest(".row");
+  if (rowEl && screen === screens.home && wide.matches) {
+    screen.scrollTo({ top: Math.max(0, rowEl.offsetTop - spot.offsetHeight), behavior });
+    return;
+  }
+  const r = (rowEl || el).getBoundingClientRect(), s = screen.getBoundingClientRect();
+  const above = s.height * 0.24, below = s.height * 0.16;
+  if (r.top < s.top + above) screen.scrollBy({ top: r.top - s.top - above, behavior });
+  else if (r.bottom > s.bottom - below) screen.scrollBy({ top: r.bottom - s.bottom + below, behavior });
+}
+
+/** Lower is a better place to land when moving `dir` from rectangle a; Infinity is not that way at all. */
+function distance(dir, a, b) {
+  const gap = (lo1, hi1, lo2, hi2) => Math.max(0, lo2 - hi1, lo1 - hi2);
+  let along, across;
+  if (dir === "left") { if (b.right > a.left + 2) return Infinity; along = a.left - b.right; across = gap(a.top, a.bottom, b.top, b.bottom); }
+  else if (dir === "right") { if (b.left < a.right - 2) return Infinity; along = b.left - a.right; across = gap(a.top, a.bottom, b.top, b.bottom); }
+  else if (dir === "up") { if (b.bottom > a.top + 2) return Infinity; along = a.top - b.bottom; across = gap(a.left, a.right, b.left, b.right); }
+  else { if (b.top < a.bottom - 2) return Infinity; along = b.top - a.bottom; across = gap(a.left, a.right, b.left, b.right); }
+  const centres = dir === "left" || dir === "right" ? Math.abs((a.top + a.bottom) - (b.top + b.bottom)) : Math.abs((a.left + a.right) - (b.left + b.right));
+  return along + across * 3 + centres * 0.005;
+}
+
+function move(dir, repeat) {
+  const root = player.isOpen ? playerEl : appEl;
+  const active = document.activeElement;
+  const cur = active && root.contains(active) && active.matches("[data-focus]") && visible(active) ? active : null;
+  if (!cur) return focusDefault();
+
+  const inRail = rail.contains(cur);
+  if (inRail && dir === (wide.matches ? "right" : "up")) return focus(entryOf(current), repeat); // back into the screen, where you left it
+
+  const track = cur.closest(".track");
+  if (track && (dir === "left" || dir === "right")) {
+    const next = dir === "left" ? cur.previousElementSibling : cur.nextElementSibling;
+    if (next) return focus(next, repeat);
+    if (dir === "right") return; // the end of the row
+  }
+  // Between rows: the next row, at the place you last stood in it.
+  const rowEl = cur.closest(".row");
+  if (rowEl && (dir === "up" || dir === "down")) {
+    const rows = [...rowEl.closest(".screen").querySelectorAll(".row")].filter((r) => !r.fill && r.querySelector("[data-focus]"));
+    const next = rows[rows.indexOf(rowEl) + (dir === "down" ? 1 : -1)];
+    if (next) { const t = next.querySelector(".track"); return focus(remembered(t) || firstIn(t), repeat); }
+    if (dir === "down") return;
+  }
+
+  // The menu is one step away in one direction only (left on a wide screen, down on a narrow one),
+  // and inside it the highlight stays in it.
+  const toMenu = wide.matches ? "left" : "down";
+  const from = cur.getBoundingClientRect();
+  let best = null, bestScore = Infinity;
+  for (const el of inRail ? focusables(rail) : focusables(root)) {
+    if (el === cur || (!inRail && dir !== toMenu && rail.contains(el))) continue;
+    const score = distance(dir, from, el.getBoundingClientRect());
+    if (score < bestScore) { best = el; bestScore = score; }
+  }
+  if (!best) {
+    const g = cur.closest(".grid");
+    if (dir === "down" && g && g.grow && g.grow()) return move(dir, repeat); // more of a long list
+    return;
+  }
+  const group = best.closest("[data-group]");
+  if (group && group !== cur.closest("[data-group]")) {
+    if (group === rail) best = activeTab();
+    else if (group.classList.contains("track")) best = remembered(group) || group.querySelector(".now[data-focus]") || firstIn(group);
+    else if (group.classList.contains("pills")) best = remembered(group) || group.querySelector(".selected[data-focus]") || best;
+    else best = remembered(group) || best;
+  }
+  focus(best, repeat);
+}
+
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLElement) || !el.matches("[data-focus]")) return;
+  const screen = el.closest(".screen"); if (screen) screen._last = el;
+  const group = el.closest("[data-group]"); if (group) group._last = el;
+  if (el.channel && screen === screens.home) renderSpot(el.channel);
+  // On the side menu the screen follows the highlight, as on a TV.
+  if (state.keys && el.dataset.tab && el.dataset.tab !== state.tab && !player.isOpen) go(tabHash(el.dataset.tab), { replace: true });
+});
+
+// ------------------------------------------------------------------- input
+
+const BACK_KEYS = new Set(["Escape", "Backspace", "BrowserBack", "GoBack"]);
+const BACK_CODES = new Set([461, 10009]); // LG and Samsung remotes
+const DIRECTIONS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+const isTyping = (el) => el instanceof HTMLInputElement;
+
+function goBack() {
+  const active = document.activeElement;
+  if (isTyping(active)) active.blur();
+  if (current === screens.list) return canGoBack() ? history.back() : go("#/browse", { replace: true });
+  if (wide.matches && state.keys && !rail.contains(active)) return focus(activeTab()); // first Back: to the menu
+  if (state.tab !== "home") { go("#/", { replace: true }); if (state.keys) focus(activeTab()); }
+}
+
+let held = null; // the card Enter went down on, and whether the long press already fired
+window.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  swallowClick = false;
+  const typing = isTyping(e.target);
+  const back = BACK_KEYS.has(e.key) || BACK_CODES.has(e.keyCode);
+  if (back && typing && e.key === "Backspace") return; // deleting a letter
+  const dir = DIRECTIONS[e.key];
+  if (dir || e.key === "Enter" || back) setKeys(true);
+
+  if (player.isOpen) {
+    const used = player.onKey(e, back);
+    if (used === "back") { e.preventDefault(); player.hooks.requestClose(); return; }
+    if (used) { e.preventDefault(); return; }
+  } else if (back) {
+    e.preventDefault();
+    return goBack();
+  }
+
+  if (dir) {
+    if (typing) { // the caret moves inside the text first
+      const { selectionStart: at, selectionEnd: end, value } = e.target;
+      if ((dir === "left" && (at > 0 || end > 0)) || (dir === "right" && at < value.length)) return;
+    }
+    e.preventDefault();
+    return move(dir, e.repeat);
+  }
+  if (e.key !== "Enter") return;
+  if (typing) { // done typing: on to the results
+    const first = searchResults && searchResults.querySelector("[data-focus]");
+    if (first) { e.preventDefault(); focus(first); }
+    return;
+  }
+  const el = document.activeElement;
+  if (e.repeat) e.preventDefault(); // a held key must not press the button again and again
+  if (player.isOpen || !el || !el.channel || !content.contains(el)) return;
+  e.preventDefault(); // channels act on release, so holding can mean "keep this one"
+  if (!e.repeat) held = { el, fired: false };
+  else if (held && held.el === el && !held.fired) { held.fired = true; toggleFavourite(el.channel); }
+}, true);
+
+window.addEventListener("keyup", (e) => {
+  if (e.key !== "Enter" || !held) return;
+  const { el, fired } = held;
+  held = null;
+  if (!fired && el === document.activeElement && el.isConnected) playFrom(el);
+}, true);
+
+function playFrom(el) {
+  const holder = el.closest(".track, .grid");
+  const queue = holder && holder.queue && holder.queue.length ? holder.queue : [el.channel];
+  let index = queue.indexOf(el.channel);
+  if (index < 0) index = queue.findIndex((c) => c.id === el.channel.id);
+  play(index < 0 ? [el.channel] : queue, Math.max(0, index));
+}
+
+// A mouse or finger takes over from the keys the moment it is used.
+let lastPointer = null, press = null, swallowClick = false;
+const cancelPress = () => { if (press) { clearTimeout(press.timer); press = null; } };
+window.addEventListener("pointermove", (e) => {
+  if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 12) cancelPress(); // a swipe, not a hold
+  if (lastPointer && Math.abs(e.clientX - lastPointer.x) + Math.abs(e.clientY - lastPointer.y) < 6) return; // the page scrolling under a still pointer
+  if (lastPointer) setKeys(false);
+  lastPointer = { x: e.clientX, y: e.clientY };
+}, { passive: true });
+window.addEventListener("pointerup", cancelPress, { passive: true });
+window.addEventListener("pointercancel", cancelPress, { passive: true });
+window.addEventListener("pointerdown", (e) => {
+  setKeys(false);
+  swallowClick = false;
+  cancelPress();
+  const el = e.target instanceof Element && e.target.closest(".card");
+  if (e.pointerType === "mouse" || !el || !el.channel || !content.contains(el)) return;
+  press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { press = null; swallowClick = true; toggleFavourite(el.channel); }, 550) }; // touch and hold
+}, { passive: true });
+
+content.addEventListener("mouseover", (e) => {
+  const el = e.target instanceof Element && e.target.closest(".card");
+  if (el && el.channel && !state.keys && current === screens.home) renderSpot(el.channel);
+});
+
+appEl.addEventListener("contextmenu", (e) => {
+  const el = e.target instanceof Element && e.target.closest(".card");
+  if (!el || !el.channel) return;
+  e.preventDefault();
+  if (swallowClick) return; // the long touch above got there first
+  cancelPress();
+  swallowClick = e.pointerType !== "mouse" && e.button !== 2; // a finger lifting afterwards must not also open the channel
+  toggleFavourite(el.channel);
+});
+
+document.addEventListener("click", (e) => {
+  if (!(e.target instanceof Element) || playerEl.contains(e.target)) return;
+  if (swallowClick) { swallowClick = false; e.preventDefault(); return; }
+  const link = e.target.closest('a[href^="#/"]');
+  if (link) { e.preventDefault(); return go(link.getAttribute("href")); }
+  const el = e.target.closest("[data-tab], [data-go], [data-act], .card");
+  if (!el) return;
+  if (el.dataset.tab) return go(tabHash(el.dataset.tab), { replace: true });
+  if (el.dataset.go) return go(el.dataset.go);
+  if (el.channel) return playFrom(el);
+  switch (el.dataset.act) {
+    case "back": return goBack();
+    case "browse":
+      state.browse = el.dataset.browse;
+      renderBrowse();
+      if (state.keys) focus(screens.browse.querySelector(".pill.selected"));
+      return;
+    case "refresh":
+      if (!state.catalog) $("boot").replaceChildren(h("div", { class: "spinner" }), h("p", { text: "Fetching the channel list" }));
+      return refresh().then((result) => {
+        if (result === "changed") toast(`Channel list updated: ${count(state.catalog.channels.length)}`);
+        else if (result === "same") toast("The channel list is up to date");
+      });
+    case "install":
+      if (installEvent) { installEvent.prompt(); installEvent = null; renderSettings(); }
+      return;
+  }
+});
+
+window.addEventListener("popstate", () => route());
+window.addEventListener("hashchange", () => route());
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; renderSettings(); });
+window.addEventListener("appinstalled", () => { installEvent = null; renderSettings(); toast("Airwave is installed"); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.catalog && Date.now() - state.catalog.updatedAt > STALE_MS) refresh();
+});
+
+// ------------------------------------------------------------------- start
+
+async function start() {
+  loadUser();
+  if (looksLikeTv) setKeys(true);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/tv/sw.js", { scope: "/tv/" }).catch(() => { /* the app works without it */ });
+
+  // What was saved last time shows at once; the network is asked afterwards.
+  const saved = await readSaved(await listCache());
+  if (saved.main) {
+    try { apply(await build(saved)); } catch { saved.main = null; }
+  }
+  if (!saved.main || Date.now() - saved.at > STALE_MS) await refresh();
+}
+
+start();

@@ -5,9 +5,9 @@
 <h1 align="center">Airwave IPTV</h1>
 
 <p align="center">
-  Live TV for Android phones and Android TV, built on the public
+  Live TV for Android phones, Android TV and the web, built on the public
   <a href="https://iptv-org.github.io/">iptv-org</a> channel list.<br>
-  One app for both: touch on a phone, remote on a TV.
+  One Android app for phone and TV, and a web app that needs no install.
 </p>
 
 <p align="center">
@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/Android%20TV-ready-0E4A4F" alt="Android TV ready">
   <img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.5">
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
+  <img src="https://img.shields.io/badge/Web-installable%20PWA-E2553F" alt="Installable web app">
   <img src="https://img.shields.io/badge/License-MIT-E8BC5E" alt="MIT licence">
 </p>
 
@@ -27,6 +28,7 @@
 - [What it does](#what-it-does)
 - [Screenshots](#screenshots)
 - [Install](#install)
+- [Web app and website](#web-app-and-website)
 - [Using it](#using-it)
 - [How it works](#how-it-works)
 - [Make it yours](#make-it-yours)
@@ -54,6 +56,8 @@
 - **Favourites and recently watched**, kept on the device.
 - **Your own additions.** One small file adds a stream, a "Watch on YouTube" button or a channel of
   your own, or hides a channel.
+- **In the browser too.** The same guide runs as a web app with nothing to install, and the
+  project deploys as a website with a download page for the Android build.
 - **No account, no ads, no tracking.** The app talks to iptv-org, to the logo hosts and to the
   stream you are watching, and to nothing else.
 
@@ -77,7 +81,8 @@ Channel logos are loaded from the list while the app runs and are left out of th
 
 ## Install
 
-Download the latest `AirwaveIPTV-x.y.apk` from the [Releases page](../../releases/latest), or
+Download the latest `AirwaveIPTV-x.y.apk` from the project's website (the Download button always
+points at the newest build) or from the [Releases page](../../releases/latest), or
 [build it yourself](#build-from-source). The same file installs on phones and on TVs.
 It needs Android 7.0 or newer.
 
@@ -101,6 +106,68 @@ Pick whichever is easiest:
   ```
 
 The app appears on the TV home screen with its own banner.
+
+## Web app and website
+
+The `web/` folder holds two things that deploy together as one static site:
+
+| Address | What it is |
+| --- | --- |
+| `/` | The website: what Airwave is, screenshots, **Open the TV** and **Download for Android** |
+| `/tv/` | The web app: the same Home, Browse, Favourites, Search and player, in the browser |
+| `/download/` | The newest APK and a small `latest.json` describing it |
+
+The web app is a progressive web app: it can be added to a phone's home screen or installed from
+Chrome or Edge, opens full screen, keeps its own files on the device, and shows the last saved
+channel list when there is no connection. It works with a mouse, a finger, or the arrow keys and
+Enter, so it is usable on a TV browser too. It reads the same three iptv-org files as the Android
+app and sorts them with the same rules (`web/tv/catalog.js` is a port of `CatalogBuilder.kt`, and
+both are checked against the same sample list).
+
+### Deploy on Vercel
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fkhjabir%2FAirwave-IPTV)
+
+Import the repository in Vercel and press Deploy. There is nothing to configure: `vercel.json`
+tells Vercel to run `node scripts/build-web.mjs` and serve the `public/` folder it produces.
+There are no dependencies to install and no environment variables.
+
+If you fork the project, change the one line in `web/assets/config.js` that names the GitHub
+repository, so the links and the download button point at your fork.
+
+### Publishing a new Android build
+
+The **Download for Android** button finds the newest build by itself. Either of these works:
+
+- **GitHub release (recommended).** Create a release tagged like `v1.2` and attach the APK. The
+  website asks GitHub for the latest release when the page opens, so the button changes without a
+  new deploy.
+- **A file in the repository.** Put `AirwaveIPTV-1.2.apk` in the project folder and push. The
+  build copies the highest-numbered `AirwaveIPTV-*.apk` into the site, along with its size and
+  SHA-256 checksum.
+
+When both exist, the higher version wins. With neither, the button leads to the Releases page.
+
+### Run it locally
+
+```
+node scripts/build-web.mjs     # assembles public/
+node scripts/serve-web.mjs     # serves it at http://localhost:4173
+```
+
+### What a browser can and cannot play
+
+Browsers are stricter than an app, and the web app says so where it matters:
+
+- A page served over https may not play plain-http streams, and browsers do not play DASH by
+  themselves. Channels with only such links are left out of the web app: about 16 in 100 of the
+  full list at the time of writing, far fewer among Indian channels. Settings shows the exact number.
+- Some broadcasters' servers do not let web pages read their streams. The web app then hands the
+  stream to the browser's own player where there is one (Safari, Chrome on Android, recent desktop
+  Chrome); elsewhere it says the channel cannot be played in a browser.
+- A web page cannot send the custom headers a few streams ask for.
+
+The Android app has none of these limits, which is why the website offers both.
 
 ## Using it
 
@@ -248,6 +315,12 @@ Two optional switches use live data:
 ./gradlew testDebugUnitTest -Piptv.live=true     # downloads the real list and plays real streams
 ```
 
+The web app's catalogue has its own tests, which need only Node:
+
+```
+node --test web/test/catalog.test.mjs
+```
+
 ## Project layout
 
 ```
@@ -278,7 +351,23 @@ app/src/main/
       PlayerScreen.kt            what is drawn over the picture
       PlayerActivity.kt          full-screen window
 app/src/test/                    tests and a small sample list
-docs/                            images used in this file
+docs/                            images used in this file and on the website
+web/
+  index.html, site.css, site.js  the website
+  assets/config.js               the GitHub repository the site links to
+  assets/icons/                  icons for the site and the installed web app
+  tv/
+    index.html, app.css          the web app's page and styles
+    app.js                       fetching the lists, screens, remote and keyboard focus
+    catalog.js                   merges the lists and decides what goes where (as CatalogBuilder.kt)
+    player.js                    playback, link choice, backup links, keys while watching
+    sw.js, manifest.webmanifest  what makes it installable and usable offline
+    vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves
+  test/                          tests for catalog.js
+scripts/
+  build-web.mjs                  assembles public/ for Vercel
+  serve-web.mjs                  a local server for public/
+vercel.json                      tells Vercel how to build and serve the site
 ```
 
 Built with Kotlin, Jetpack Compose, [Media3 ExoPlayer](https://github.com/androidx/media) for
@@ -286,10 +375,16 @@ playback, [Coil](https://github.com/coil-kt/coil) for logos and
 [OkHttp](https://github.com/square/okhttp) for downloads. There is no server and no database:
 the catalogue is rebuilt from the published lists.
 
+The website and web app are plain HTML, CSS and JavaScript modules with no framework and no
+build tooling beyond the copy script. Playback uses [hls.js](https://github.com/video-dev/hls.js)
+where the browser needs it. Fonts, screenshots and `extra_channels.json` are taken from the
+Android project at build time, so there is one copy of each.
+
 ## Status and roadmap
 
 The app is young. It runs on Android phones, and the TV interface is covered by the automated
-tests above; reports from more TV models are welcome.
+tests above; reports from more TV models are welcome. The web app is newer still: it is tested
+in Chrome, and reports from Safari, Firefox and TV browsers are welcome.
 
 Not built yet, and good places to help:
 
@@ -329,10 +424,12 @@ a stream and want it removed, iptv-org handles removal requests for its list.
 - [iptv-org](https://github.com/iptv-org) and its contributors, for the channel list.
 - [AndroidX Media3](https://github.com/androidx/media), [Coil](https://github.com/coil-kt/coil)
   and [OkHttp](https://github.com/square/okhttp).
+- [hls.js](https://github.com/video-dev/hls.js), bundled with the web app under the Apache 2.0
+  licence (see `web/tv/vendor/`).
 - [Anek Latin](https://fonts.google.com/specimen/Anek+Latin) by Ek Type, the app's typeface, used under the
   SIL Open Font License (see `licenses/`).
 
 ## Licence
 
 Released under the [MIT Licence](LICENSE). The bundled typeface has its own licence in
-`licenses/`.
+`licenses/`, and hls.js its own in `web/tv/vendor/`.

@@ -16,3 +16,9 @@ keystore.properties
 # built apps are published as releases, not committed
 *.apk
 *.aab
+# ...except a release build placed in the project folder for the website's download button
+!/AirwaveIPTV-*.apk
+
+# the assembled website (node scripts/build-web.mjs); Vercel builds its own
+/public/
+.vercel/

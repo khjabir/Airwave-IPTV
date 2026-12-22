@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Airwave IPTV</title>
+  <meta name="description" content="Live TV in your browser, from the public iptv-org channel list. Works with a TV remote, a keyboard, a mouse or a finger.">
+  <meta name="theme-color" content="#0A1C1F">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/tv/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/assets/icons/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://iptv-org.github.io" crossorigin>
+  <link rel="stylesheet" href="/tv/app.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <nav class="rail" id="rail" data-group aria-label="Sections">
+      <a class="brand" href="/" title="About Airwave IPTV" aria-label="About Airwave IPTV"><img src="/assets/icons/mark.png" alt=""></a>
+      <button class="tab" data-focus data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span>Home</span></button>
+      <button class="tab" data-focus data-tab="browse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg><span>Browse</span></button>
+      <button class="tab" data-focus data-tab="favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span>Favourites</span></button>
+      <button class="tab" data-focus data-tab="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg><span>Search</span></button>
+      <button class="tab" data-focus data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg><span>Settings</span></button>
+    </nav>
+    <main class="content" id="content">
+      <div class="boot" id="boot"><div class="spinner"></div><p id="boot-text">Fetching the channel list</p></div>
+    </main>
+  </div>
+
+  <div class="player" id="player" hidden>
+    <video id="video" playsinline webkit-playsinline></video>
+    <div class="p-layer p-wait" id="p-wait" hidden><div class="spinner big"></div></div>
+    <div class="p-layer p-sound" id="p-sound" hidden><div class="plate big" id="p-sound-plate"></div><h2 id="p-sound-name"></h2><p>Sound only</p></div>
+    <div class="p-layer" id="p-error" hidden>
+      <div class="p-card">
+        <h2 id="p-error-title"></h2>
+        <p id="p-error-text"></p>
+        <div class="actions" data-group>
+          <button class="pill" data-focus data-act="retry">Try again</button>
+          <button class="pill" data-focus data-act="next">Next channel</button>
+          <button class="pill" data-focus data-act="youtube" hidden>YouTube</button>
+        </div>
+      </div>
+    </div>
+    <button class="pill p-unmute" id="p-unmute" data-act="unmute" hidden>Tap for sound</button>
+    <div class="p-banner" id="p-banner" hidden></div>
+    <div class="p-panel" id="p-panel" hidden>
+      <button class="round p-back" data-focus data-act="close" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+      <div class="p-bottom">
+        <div class="p-bar">
+          <div class="p-now" id="p-now"></div>
+          <div class="p-actions" data-group>
+            <button class="round" data-focus data-act="prev" aria-label="Previous channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
+            <button class="round" data-focus data-act="next" aria-label="Next channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></button>
+            <button class="pill" data-focus data-act="youtube" hidden>Watch on YouTube</button>
+            <button class="pill" data-focus data-act="favourite" id="p-fav">Add to Favourites</button>
+            <button class="pill" data-focus data-act="fill" id="p-fill">Fill screen: off</button>
+            <button class="pill" data-focus data-act="fullscreen" id="p-full">Full screen</button>
+          </div>
+        </div>
+        <p class="p-caution" id="p-caution" hidden></p>
+        <div class="track p-strip" id="p-strip" data-group></div>
+        <p class="p-hint">Up and Down change channel without opening this list</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <noscript><p style="padding:2rem">Airwave IPTV needs JavaScript to load the channel list.</p></noscript>
+  <script type="module" src="/tv/app.js"></script>
+</body>
+</html>
