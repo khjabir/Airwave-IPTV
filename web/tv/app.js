@@ -582,7 +582,9 @@ const player = new Player({
   requestClose: () => (canGoBack() ? history.back() : go("#/", { replace: true })),
   focus: (el) => focus(el),
   keysMode: () => state.keys,
+  toast,
 });
+window.airwave = { player, state }; // for poking at from the browser's console
 
 // ------------------------------------------------------------------- focus
 
@@ -672,6 +674,20 @@ function move(dir, repeat) {
     const next = rows[rows.indexOf(rowEl) + (dir === "down" ? 1 : -1)];
     if (next) { const t = next.querySelector(".track"); return focus(remembered(t) || firstIn(t), repeat); }
     if (dir === "down") return;
+  }
+
+  // Stacked bands, such as the player's buttons above its channel list: up and down go from band
+  // to band wherever in the band you are, landing where you last stood in it.
+  const band = cur.closest("[data-group]");
+  if (band && !inRail && !track?.closest(".row") && (dir === "up" || dir === "down")) {
+    const from = band.getBoundingClientRect();
+    let near = null, gap = Infinity;
+    for (const g of root.querySelectorAll("[data-group]")) {
+      if (g === band || g === rail || !firstIn(g)) continue;
+      const r = g.getBoundingClientRect(), d = dir === "up" ? from.top - r.bottom : r.top - from.bottom;
+      if (d >= -2 && d < gap) { gap = d; near = g; }
+    }
+    if (near) return focus(remembered(near) || near.querySelector(".now[data-focus], .selected[data-focus]") || firstIn(near), repeat);
   }
 
   // The menu is one step away in one direction only (left on a wide screen, down on a narrow one),
@@ -793,6 +809,7 @@ window.addEventListener("pointerup", cancelPress, { passive: true });
 window.addEventListener("pointercancel", cancelPress, { passive: true });
 window.addEventListener("pointerdown", (e) => {
   setKeys(false);
+  document.body.classList.toggle("touch", e.pointerType !== "mouse"); // fingers get bigger targets, in the middle of the picture
   swallowClick = false;
   cancelPress();
   const el = e.target instanceof Element && e.target.closest(".card");

@@ -213,9 +213,10 @@ p.prose { padding-bottom: 0.2rem; }
 
 /* ----------------------------------------------------------------- player */
 
-.player { position: fixed; inset: 0; z-index: 40; background: #000; }
+.player { position: fixed; inset: 0; z-index: 40; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
 .player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .player.fill video { object-fit: cover; }
+.player.stretch video { object-fit: fill; }
 .p-layer { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; pointer-events: none; text-align: center; padding: 1.5rem; }
 .p-layer > * { pointer-events: auto; }
 .p-sound p { color: var(--mist); }
@@ -224,10 +225,62 @@ p.prose { padding-bottom: 0.2rem; }
 .p-card .actions { display: flex; gap: 0.6rem; justify-content: center; flex-wrap: wrap; margin-top: 1.1rem; }
 
 .player:not(.panel-open) { cursor: none; }
+.p-menu, .p-menu * { cursor: auto; }
+.p-menu button { cursor: pointer; }
+
+/* Paused, and the short messages along the top: clear of fingers and of the spinner. */
+.p-glyph { width: 4.5rem; height: 4.5rem; border-radius: 50%; background: rgba(14, 37, 40, 0.85); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.p-glyph svg { width: 2.25rem; height: 2.25rem; }
+.p-paused > * { pointer-events: none; }
+.p-paused p { color: var(--cotton); }
+.p-paused h2, .p-paused p { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85); }
+.p-topline { position: absolute; top: 1.2rem; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; pointer-events: none; z-index: 3; }
+.p-level, .p-note { background: rgba(14, 37, 40, 0.88); border-radius: 99rem; padding: 0.55rem 1.1rem; font-weight: 500; }
+.p-level { display: flex; align-items: center; gap: 0.75rem; }
+.p-level svg { width: 1.35rem; height: 1.35rem; flex: none; }
+.p-level .bar { width: 10.5rem; height: 0.4rem; border-radius: 99rem; background: var(--reed-hi); overflow: hidden; }
+.p-level .bar i { display: block; height: 100%; background: var(--gold); }
+.p-level b { font-weight: 500; font-size: 0.875rem; min-width: 7.2rem; }
+.p-typed { position: absolute; top: 1.2rem; right: var(--edge); z-index: 3; background: rgba(14, 37, 40, 0.88); border-radius: 0.9rem; padding: 0.5rem 1.2rem; text-align: right; pointer-events: none; }
+.p-typed b { display: block; font-family: "Anek Wide", "Anek", sans-serif; font-size: 2rem; line-height: 1.2; color: var(--gold); }
+.p-swipe { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; text-align: center; background: rgba(14, 37, 40, 0.88); border-radius: 1.1rem; padding: 0.7rem 1.4rem; max-width: 80vw; pointer-events: none; }
+.p-swipe small { display: block; color: var(--mist); font-size: 0.75rem; }
+.p-swipe b { font-weight: 600; font-size: 1.125rem; }
+.p-swipe.armed { background: var(--gold); color: var(--ink); }
+.p-swipe.armed small { color: var(--ink); }
+
+/* Play and channel change in the middle of the picture, where thumbs are. Only with a finger. */
+.p-centre { display: none; flex: 1; min-height: 4.6rem; padding-top: 1.2rem; justify-content: center; align-items: center; gap: 1.75rem; pointer-events: none; }
+.touch .p-panel .p-bottom { margin-top: 0; padding-top: 1.5rem; }
+.p-centre > * { pointer-events: auto; }
+.round.big { width: 3.2rem; height: 3.2rem; }
+.round.huge { width: 4rem; height: 4rem; }
+.round.huge svg { width: 2rem; height: 2rem; }
+.p-volume { width: 6rem; accent-color: var(--gold); cursor: pointer; }
+.p-actions .pill svg { width: 1.1rem; height: 1.1rem; }
+.gold { color: var(--gold); }
+.touch .p-centre { display: flex; }
+.touch .p-actions [data-act="prev"], .touch .p-actions [data-act="next"], .touch .p-actions [data-act="play"], .touch .p-volume, .touch .p-hint { display: none; }
+
+/* Options: a sheet down the right-hand side. */
+.p-menu { position: absolute; top: 0; right: 0; bottom: 0; width: min(24rem, 88vw); z-index: 4; background: rgba(14, 37, 40, 0.96); padding: 1.2rem 0.8rem; overflow-y: auto; touch-action: pan-y; }
+.p-menu-head { display: flex; align-items: center; gap: 0.8rem; padding: 0 0.4rem 0.6rem; }
+.p-menu-head h2 { font-size: 1.125rem; font-weight: 600; }
+.keys .p-menu-head .round { display: none; }
+.p-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; width: 100%; min-height: 3.4rem; padding: 0.5rem 0.9rem; border-radius: 0.75rem; }
+.p-row b { display: block; font-weight: 600; font-size: 0.9375rem; }
+.p-row small { display: block; font-size: 0.75rem; color: var(--mist); }
+.p-row.on::after { content: ""; flex: none; width: 0.42rem; height: 0.8rem; margin-right: 0.3rem; border: solid var(--gold); border-width: 0 0.16rem 0.16rem 0; transform: rotate(45deg); }
+.p-row:hover { background: var(--reed); }
+.keys .p-row:focus { background: var(--gold); color: var(--ink); }
+.keys .p-row:focus small { color: var(--ink); }
+.keys .p-row.on:focus::after { border-color: var(--ink); }
+.p-strip { touch-action: pan-x; }
 .p-unmute { position: absolute; top: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 2; background: var(--cotton); color: var(--ink); cursor: pointer; }
 .p-banner, .p-bottom { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to bottom, transparent, rgba(6, 18, 20, 0.92)); }
 .p-banner { padding: 4.5rem var(--edge) 2.1rem; pointer-events: none; }
-.p-panel { position: absolute; inset: 0; }
+.p-panel { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.p-panel .p-bottom { position: static; margin-top: auto; }
 .p-back { position: absolute; top: 1rem; left: 1rem; }
 .p-bottom { padding: 5.5rem 0 1.4rem; }
 .p-bar { display: flex; align-items: center; gap: 1rem; padding: 0 var(--edge); }
@@ -241,11 +294,19 @@ p.prose { padding-bottom: 0.2rem; }
 .p-strip .card { flex-basis: 8.25rem; width: 8.25rem; }
 .p-hint { padding: 0.3rem var(--edge) 0; font-size: 0.75rem; color: var(--dusk); }
 @media (max-width: 899px) {
-  .p-bar { flex-direction: column; align-items: stretch; }
   .p-actions { flex-wrap: wrap; }
   .p-hint { display: none; }
   .p-bottom { padding-top: 3rem; }
   .p-strip .card { flex-basis: 7rem; width: 7rem; }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  .p-bar { flex-direction: column; align-items: stretch; }
+}
+@media (max-height: 480px) { /* a phone on its side: every line of height counts */
+  .p-now .plate { width: 5rem; }
+  .p-strip { margin-top: 0.3rem; }
+  .p-strip .card .name { margin-top: 0.3rem; }
+  .p-bottom { padding-bottom: 0.6rem; }
 }
 @media (hover: none) { .p-hint { display: none; } }
 

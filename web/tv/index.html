@@ -45,26 +45,45 @@
         </div>
       </div>
     </div>
+    <div class="p-layer p-paused" id="p-paused" hidden><div class="p-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></div><h2>Paused</h2><p>Play picks up live</p></div>
     <button class="pill p-unmute" id="p-unmute" data-act="unmute" hidden>Tap for sound</button>
+    <div class="p-topline">
+      <div class="p-level" id="p-level" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d=""/></svg><span class="bar"><i></i></span><b></b></div>
+      <div class="p-note" id="p-note" role="status" hidden></div>
+    </div>
+    <div class="p-typed" id="p-typed" hidden><b></b><span></span></div>
+    <div class="p-swipe" id="p-swipe" hidden><small></small><b></b></div>
     <div class="p-banner" id="p-banner" hidden></div>
     <div class="p-panel" id="p-panel" hidden>
       <button class="round p-back" data-focus data-act="close" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+      <div class="p-centre">
+        <button class="round big" data-act="prev" aria-label="Previous channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
+        <button class="round huge" data-act="play" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-icon="play" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></button>
+        <button class="round big" data-act="next" aria-label="Next channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></button>
+      </div>
       <div class="p-bottom">
         <div class="p-bar">
           <div class="p-now" id="p-now"></div>
           <div class="p-actions" data-group>
             <button class="round" data-focus data-act="prev" aria-label="Previous channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
             <button class="round" data-focus data-act="next" aria-label="Next channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></button>
+            <button class="round" data-focus data-act="play" id="p-play" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-icon="play" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></button>
+            <button class="round" data-focus data-act="mute" id="p-mute" aria-label="Turn sound off"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-icon="mute" d=""/></svg></button>
+            <input class="p-volume" id="p-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
             <button class="pill" data-focus data-act="youtube" hidden>Watch on YouTube</button>
             <button class="pill" data-focus data-act="favourite" id="p-fav">Add to Favourites</button>
-            <button class="pill" data-focus data-act="fill" id="p-fill">Fill screen: off</button>
-            <button class="pill" data-focus data-act="fullscreen" id="p-full">Full screen</button>
+            <button class="round" data-focus data-act="fullscreen" id="p-full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+            <button class="pill" data-focus data-act="menu" id="p-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>Options</button>
           </div>
         </div>
         <p class="p-caution" id="p-caution" hidden></p>
         <div class="track p-strip" id="p-strip" data-group></div>
-        <p class="p-hint">Up and Down change channel without opening this list</p>
+        <p class="p-hint">Up and Down change channel without opening this list. Number keys jump straight to a channel.</p>
       </div>
+    </div>
+    <div class="p-menu" id="p-menu" hidden>
+      <div class="p-menu-head"><button class="round" data-act="menu-back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><h2 id="p-menu-title">Options</h2></div>
+      <div class="p-menu-items" id="p-menu-items" data-group></div>
     </div>
   </div>
 

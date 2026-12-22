@@ -324,18 +324,18 @@ fun PillButton(
 }
 
 @Composable
-fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Palette.Cotton) {
+fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Palette.Cotton, size: Dp = 44.dp) {
     val press = remember { PressState() }
     val scale = focusScale(press)
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .pressable(press, label = label, onClick = onClick)
-            .size(44.dp)
+            .size(size)
             .clip(CircleShape)
             .background(if (press.focused) Palette.Kasavu else Palette.Reed.copy(alpha = 0.85f)),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, if (press.focused) Palette.Ink else tint, size = 22.dp) }
+    ) { Icon(icon, if (press.focused) Palette.Ink else tint, size = size / 2) }
 }
 
 // ------------------------------------------------------------------ misc

@@ -53,6 +53,8 @@ class PlaybackTest {
         UserStore.init(context)
     }
 
+    private val failures = ArrayList<String>()
+
     private class Outcome(val status: Status, val pictureFrom: String?, val failedLoads: Int, val ms: Long)
 
     /** [rank] false plays the links in the order given, to exercise the player's own fall-through. */
@@ -63,6 +65,7 @@ class PlaybackTest {
         val t0 = System.currentTimeMillis()
         var pictureFrom: String? = null
         var failedLoads = 0
+        failures.clear()
         session.start()
         session.player!!.setVideoSurface(Surface(SurfaceTexture(0))) // on a device the player view supplies the surface
         session.player!!.addAnalyticsListener(object : AnalyticsListener {
@@ -71,6 +74,7 @@ class PlaybackTest {
             }
             override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
                 failedLoads++
+                failures += "${loadEventInfo.uri.host}${loadEventInfo.uri.path?.takeLast(28)}: ${error.message?.take(60)}"
             }
         })
         while (pictureFrom == null && session.status != Status.Failed && System.currentTimeMillis() - t0 < waitMs) {
@@ -90,7 +94,7 @@ class PlaybackTest {
 
     @Test fun `dead links are skipped before playing`() {
         val o = play(dead, refused, good)
-        println("LIVE ranked start: picture from ${o.pictureFrom} after ${o.failedLoads} failed loads in ${o.ms} ms")
+        println("LIVE ranked start: ${o.status}, picture from ${o.pictureFrom} after ${o.failedLoads} failed loads in ${o.ms} ms $failures")
         assertTrue(o.pictureFrom!!.contains("x36xhzz"))
         assertEquals("the working link was put first, so nothing had to fail", 0, o.failedLoads)
     }
@@ -104,6 +108,45 @@ class PlaybackTest {
             println("LIVE $name: list order ${channel.streams.map { java.net.URI(it.url).host }} -> play order ${ranked.map { java.net.URI(it.url).host }}")
             assertEquals(channel.streams.map { it.url }.toSet(), ranked.map { it.url }.toSet())
         }
+    }
+
+    @Test fun `quality can be pinned and handed back`() {
+        assumeTrue(System.getProperty("iptv.live") == "true")
+        val channel = Channel("test:quality", "Test", null, "", emptyList(), emptyList(), false, false, listOf(Stream(good)))
+        val session = PlayerSession(context, listOf(channel), 0, ranker = { it.streams })
+        session.start()
+        session.player!!.setVideoSurface(Surface(SurfaceTexture(0)))
+        fun settle(ms: Long, until: () -> Boolean) {
+            val t0 = System.currentTimeMillis()
+            while (!until() && System.currentTimeMillis() - t0 < ms) { ShadowSystemClock.advanceBy(Duration.ofMillis(10)); shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+        }
+        fun playingHeight(): Int? {
+            for (g in session.player!!.currentTracks.groups) if (g.type == C.TRACK_TYPE_VIDEO) {
+                val picked = (0 until g.length).filter { g.isTrackSelected(it) }
+                if (picked.isNotEmpty()) return if (picked.size == 1) g.getTrackFormat(picked[0]).height else null // several: the player is choosing
+            }
+            return null
+        }
+        settle(40_000) { session.qualities.isNotEmpty() }
+        println("LIVE qualities offered: ${session.qualities}")
+        assertTrue("the test stream offers several picture sizes", session.qualities.size > 2)
+        fun pinned() = session.player!!.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO }
+        assertTrue("left alone, nothing is pinned", !pinned())
+        val low = session.qualities.last()
+        session.chooseQuality(low)
+        settle(10_000) { playingHeight() == low }
+        assertEquals("pinned to the smallest", low, playingHeight()); assertEquals(low, session.quality)
+        val high = session.qualities.first()
+        session.chooseQuality(high)
+        settle(10_000) { playingHeight() == high }
+        assertEquals("pinned to the sharpest", high, playingHeight())
+        assertTrue(pinned())
+        session.chooseQuality(null)
+        settle(2_000) { false }
+        assertTrue("Automatic hands the choice back", !pinned()); assertNull(session.quality)
+        session.zap(0)
+        assertTrue("a new channel starts on Automatic", session.quality == null && session.qualities.isEmpty())
+        session.close()
     }
 
     @Test fun `dead links fall through to the backup`() {

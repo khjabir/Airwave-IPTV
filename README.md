@@ -53,6 +53,9 @@
   before playing, starts with the sharpest one that answers, and falls back to the next if it stops.
 - **A real TV interface.** Side menu, rows that remember where you were, a letter grid for search
   that never hides the results, and channel zapping with Up and Down.
+- **A full set of player controls.** Swipe for volume, brightness and the next channel on a phone;
+  number keys, last channel and a sleep timer on a TV; pause, picture size, quality, sound language,
+  subtitles and a small floating window where the device has one.
 - **Favourites and recently watched**, kept on the device.
 - **Your own additions.** One small file adds a stream, a "Watch on YouTube" button or a channel of
   your own, or hides a channel.
@@ -171,18 +174,43 @@ The Android app has none of these limits, which is why the website offers both.
 
 ## Using it
 
-| | Phone | TV remote |
-|---|---|---|
-| Play a channel | Tap | OK |
-| Add or remove a favourite | Touch and hold | Hold OK |
-| Change channel while watching | Tap the picture, then the arrows | Up / Down, or CH+ / CH- |
-| Open the channel list while watching | Tap the picture | OK |
-| Watch the broadcaster's YouTube stream, where there is one | YouTube button | Watch on YouTube |
-| Step back | Back | Back |
+| | Phone | TV remote | Browser |
+|---|---|---|---|
+| Play a channel | Tap | OK | Click, or Enter |
+| Add or remove a favourite | Touch and hold | Hold OK | Right-click, or hold Enter |
+| Step back | Back | Back | Esc |
 
 Home shows rows; the last card of a long row opens the full list. Browse lists every category,
 language and country. Settings shows when the list was last checked and has
 "Check for changes now".
+
+### While watching
+
+| | Phone | TV remote | Browser |
+|---|---|---|---|
+| Channel list and buttons | Tap the picture | OK | Click or tap the picture, or Enter |
+| Change channel | Swipe left or right, or the arrows beside Pause | Up / Down, CH+ / CH- | Up / Down, or swipe on a touch screen |
+| Jump to a channel by number | | Number keys | Number keys |
+| Go back to the last channel | Options | Last channel button, or the remote's Last key | Options |
+| Pause and play | Button in the middle | Play/Pause key, or the Pause button | Space or K |
+| Volume | Swipe up or down on the right half | The TV's own volume keys | + and -, the slider, or swipe on the right half |
+| Brightness | Swipe up or down on the left half | | Swipe on the left half (dims the picture) |
+| Sound off | Speaker button | The TV's own Mute key | M, or the speaker button |
+| Picture size: fit, fill, stretch | Picture button, or Options | Options, or the remote's Zoom key | Options |
+| Picture quality | Options | Options | Options |
+| Sound language, subtitles | Options | Options, or the Subtitles and Audio keys | Options |
+| Sleep timer | Options | Options, or Menu | Options |
+| Keep watching in a small window | Small-window button, or just press Home | | P, or Options |
+| Lock the screen against touches | Lock button | | |
+| Full screen | | | F |
+| Watch the broadcaster's YouTube stream, where there is one | YouTube button | Watch on YouTube | YouTube button |
+
+Pausing live TV freezes the picture; playing again picks up live, not where it stopped. Quality,
+sound language and subtitles appear in Options only when the stream offers a choice. Channel
+numbers are a channel's place in the list being watched, the same "12 of 58" shown beside its name.
+Brightness set by swiping applies only to the player and goes back to normal on leaving it. In a
+browser, a page cannot reach the screen's backlight, so the swipe darkens the picture instead, and
+on iPhones the volume stays with the hardware buttons.
 
 ## How it works
 
@@ -343,13 +371,14 @@ app/src/main/
     ui/
       Theme.kt                   colours, type, phone and TV sizes
       Components.kt              cards, buttons, remote and touch handling
+      Glyphs.kt                  the player's own icons
       Logo.kt                    logo plates that adapt to each logo
       Screens.kt                 Home, Browse, Favourites, Search, Settings
       YouTube.kt                 hands a YouTube stream to the YouTube app
     player/
-      PlayerSession.kt           playback, backup links, remote keys
-      PlayerScreen.kt            what is drawn over the picture
-      PlayerActivity.kt          full-screen window
+      PlayerSession.kt           playback, backup links, remote keys, quality, sleep timer
+      PlayerScreen.kt            what is drawn over the picture, and the phone's swipes
+      PlayerActivity.kt          full-screen window, and the small floating one
 app/src/test/                    tests and a small sample list
 docs/                            images used in this file and on the website
 web/
@@ -389,9 +418,9 @@ in Chrome, and reports from Safari, Firefox and TV browsers are welcome.
 Not built yet, and good places to help:
 
 - A programme guide (iptv-org runs a separate guide project that could feed it).
-- Picture-in-picture on phones.
 - Casting to a Chromecast.
-- A quality picker in the player.
+- Sound in the background on phones, with controls in the notification.
+- Channels on the Android TV home screen ("Continue watching" and a Favourites row).
 - RTMP and RTSP streams (a handful of channels in the list use them).
 - Menus in Malayalam and other languages.
 
