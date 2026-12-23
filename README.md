@@ -60,6 +60,8 @@
   prefer.
 - **Follows the list by itself.** When iptv-org adds, repairs or removes a link, the app picks it
   up within hours. No rebuild, no manual playlist import.
+- **Looks for a newer link before giving up.** When none of a channel's links plays, the latest
+  list is fetched there and then, and a link that was not tried yet plays by itself.
 - **Picks the best link.** Channels often have several stream addresses. The app checks them just
   before playing, starts with the sharpest one that answers, and falls back to the next if it stops.
 - **A real TV interface.** Side menu, rows that remember where you were, a letter grid for search
@@ -314,6 +316,13 @@ answers goes first and dead ones go to the back. Playback starts as soon as an H
 answered, without waiting for slow ones. If the playing link stops, the next is tried before any
 error is shown.
 
+When every link the app knows has failed, it asks iptv-org for the list once more before saying
+so, unless it asked in the last ten minutes. The list on a device can be up to six hours old, and
+links are repaired upstream every day. If the channel now has a link that was not tried, that
+plays without anything being pressed, and the newer list is used from then on. If it has none,
+the message says the list was checked. A channel the list gives no id is found again by its name
+and country.
+
 Nothing in the list is left out. Channels that appear only in `streams.json` are listed too.
 
 Three more things reach outside the device, all optional:
@@ -531,7 +540,7 @@ app/src/main/
       UpdatePrompt.kt            the offer of a new version
       YouTube.kt                 hands a YouTube stream to the YouTube app
     player/
-      PlayerSession.kt           playback, backup links, remote keys, quality, sleep timer
+      PlayerSession.kt           playback, backup links, the look for a newer link, remote keys, quality, sleep timer
       PlayerScreen.kt            what is drawn over the picture, and the phone's swipes
       PlayerActivity.kt          full-screen window, the small floating one, what happens on leaving
       PlaybackService.kt         background sound: notification and lock-screen controls
@@ -547,7 +556,7 @@ web/
     index.html, app.css          the web app's page and styles
     app.js                       fetching the lists, screens, remote and keyboard focus
     catalog.js                   merges the lists and decides what goes where (as CatalogBuilder.kt)
-    player.js                    playback, link choice, backup links, keys while watching
+    player.js                    playback, link choice, backup links, the look for a newer link, keys while watching
     logo.js, logo-worker.js      how a logo is made to fit a dark tile (as LogoDress.kt), done off the page's thread
     sw.js, manifest.webmanifest  what makes it installable and usable offline
     vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves

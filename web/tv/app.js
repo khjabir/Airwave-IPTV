@@ -15,6 +15,7 @@ const SOURCES = {
 };
 const LISTS = "airwave-lists-v1";
 const STALE_MS = 6 * 60 * 60_000;
+const FRESH_ENOUGH_MS = 10 * 60_000; // a list checked this recently is the latest there is: one more channel that will not play is no reason to ask again
 const KEY_CHECKED = "airwave.checked", KEY_FAV = "airwave.favourites", KEY_RECENT = "airwave.recents";
 const KEY_TASTE = "airwave.taste", KEY_FAILED = "airwave.failed", KEY_HIDE = "airwave.hideBroken";
 const KEY_HEALTH = "airwave.health";
@@ -979,6 +980,29 @@ function renderAll() {
   if (state.listKey) renderList(true);
 }
 
+/**
+ * For a channel that will not play. Makes sure the list is the latest (asking iptv-org now, unless
+ * it was asked in the last few minutes) and gives the channel as it stands there; the player then
+ * tries whatever link it has not tried yet. `checked` says whether the list really is the latest.
+ */
+async function latestOf(channel) {
+  const fresh = () => Date.now() - store.get(KEY_CHECKED, 0) < FRESH_ENOUGH_MS;
+  if (!fresh()) {
+    for (let i = 0; state.refreshing && i < 100; i++) await new Promise((resolve) => setTimeout(resolve, 200)); // one is under way: its answer will do
+    if (!fresh()) await refresh(); // (an unchanged list costs a few hundred bytes)
+  }
+  const catalog = state.catalog;
+  if (!catalog) return { channel: null, checked: false };
+  let now = catalog.channel(channel.id);
+  // A channel the list gives no id is known by its address, the very thing that changes when a
+  // link is repaired: it is found again by its name and country, if exactly one channel has them.
+  if (!now && channel.id.startsWith("u:")) {
+    const name = channel.name.toLowerCase(), same = state.all.filter((c) => c.name.toLowerCase() === name && c.country === channel.country);
+    if (same.length === 1) now = same[0];
+  }
+  return { channel: now, checked: fresh() };
+}
+
 /** Puts a freshly built catalogue on screen. */
 function apply(built) {
   const first = !state.catalog;
@@ -1105,6 +1129,7 @@ const player = new Player({
   toggleFavourite,
   onPlayed: remember,
   onFailed: markFailed,
+  latest: latestOf,
   hide: hideChannel,
   onChannel: (c) => {
     const hash = `#/watch/${encodeURIComponent(c.id)}`;

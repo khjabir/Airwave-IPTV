@@ -10,6 +10,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -38,6 +39,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.airwave.iptv.data.Channel
 import com.airwave.iptv.data.LinkProbe
+import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.Stream
 import com.airwave.iptv.data.UserStore
 import kotlinx.coroutines.CancellationException
@@ -46,6 +48,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 enum class Status { Loading, Playing, Failed }
@@ -99,10 +102,13 @@ class PlayerSession(
     startIndex: Int,
     /** Decides which of a channel's links to try first. Sharpest working link by default. */
     private val ranker: suspend (Channel) -> List<Stream> = { LinkProbe.rank(it) },
+    /** Asked once when none of a channel's links plays: the channel as the latest list has it. */
+    private val latest: suspend (Channel) -> Repo.Latest = { Repo.latest(it) },
 ) {
 
     /** The channels Up and Down step through. A channel hidden while watching leaves it. */
-    var queue by mutableStateOf(queue)
+    // (Channels are equal when their ids are, so a list with one channel's links renewed would count as the same list: compared by identity instead.)
+    var queue by mutableStateOf(queue, referentialEqualityPolicy())
         private set
     var index by mutableIntStateOf(startIndex.coerceIn(0, queue.size - 1))
         private set
@@ -125,6 +131,12 @@ class PlayerSession(
     var onRemoteGone: (() -> Unit)? = null
 
     var status by mutableStateOf(Status.Loading)
+        private set
+    /** No link played, and the latest list is being asked for another. */
+    var lookingUp by mutableStateOf(false)
+        private set
+    /** With [Status.Failed]: the list was checked just now, and it has no link that was not tried. */
+    var listChecked by mutableStateOf(false)
         private set
     var player by mutableStateOf<ExoPlayer?>(null)
         private set
@@ -205,6 +217,7 @@ class PlayerSession(
     private var forcedHls = false
     private var playedOnce = false
     private var retriedAfterPlaying = false
+    private var lookedUp = false
     private var remotePlayed = false
     private val defaultUserAgent = Util.getUserAgent(context, "AirwaveIPTV")
 
@@ -634,6 +647,7 @@ class PlayerSession(
         forcedHls = false
         playedOnce = false
         retriedAfterPlaying = false
+        lookedUp = false; lookingUp = false; listChecked = false
         videoHeight = 0
         qualities = emptyList(); quality = null
         audioTracks = emptyList(); subtitleTracks = emptyList(); subtitle = null
@@ -662,7 +676,7 @@ class PlayerSession(
     private fun open() {
         val screen = remote
         if (screen != null) links = links.filter { it.userAgent == null && it.referrer == null } // a TV can't be told to send these
-        val stream = links.getOrNull(streamIndex) ?: run { failed(); return }
+        val stream = links.getOrNull(streamIndex) ?: run { giveUp(); return }
         status = Status.Loading
         if (screen != null) {
             paused = false
@@ -732,8 +746,58 @@ class PlayerSession(
             }
             else -> {
                 p?.stop()
-                failed()
+                giveUp()
             }
+        }
+    }
+
+    /**
+     * Every link the app knew has been tried. Before the viewer is told, the latest list is asked
+     * once whether the channel has a link that was not among them: links are repaired upstream
+     * every day, and the list on the device can be hours old. If there is one it plays, without
+     * the viewer doing anything, and the channel carries it from then on.
+     */
+    private fun giveUp() {
+        if (lookedUp) { failed(); return }
+        lookedUp = true
+        val target = channel
+        val at = index
+        val tried = (target.streams + links).mapTo(HashSet()) { it.url }
+        watchdog?.cancel()
+        status = Status.Loading
+        lookingUp = true
+        loadJob = scope.launch {
+            val found = try {
+                withTimeoutOrNull(LOOKUP_TIMEOUT_MS) { latest(target) }
+            } catch (e: CancellationException) {
+                throw e // another channel was picked meanwhile
+            } catch (e: Exception) {
+                null
+            }
+            lookingUp = false
+            if (queue.getOrNull(at) !== target) return@launch
+            listChecked = found?.checked == true
+            val now = found?.channel
+            val newer = now?.streams?.filter { it.url !in tried }.orEmpty()
+            if (now == null || newer.isEmpty()) {
+                failed()
+                return@launch
+            }
+            queue = queue.toMutableList().also { it[at] = now }
+            val untried = Channel(now.id, now.name, now.logo, now.country, now.categories, now.languages, now.geoBlocked, now.partTime, newer, now.youtube)
+            links = try {
+                ranker(untried)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                newer
+            }.ifEmpty { newer }
+            streamIndex = 0
+            forcedHls = false
+            playedOnce = false
+            retriedAfterPlaying = false
+            say("Found a newer link")
+            open()
         }
     }
 
@@ -761,6 +825,7 @@ class PlayerSession(
 
     companion object {
         private const val START_TIMEOUT_MS = 15_000L
+        private const val LOOKUP_TIMEOUT_MS = 25_000L
         /** Media sessions need a name of their own while an older player is still closing. */
         private var sessions = 0
         private const val TYPE_MS = 1_600L

@@ -195,10 +195,13 @@ fun PlayerScreen(
         if (elsewhere == null && session.status == Status.Playing && !session.hasPicture) SoundOnly(channel, Modifier.align(Alignment.Center))
         if (session.status == Status.Loading && !session.paused && (d.isTv || !session.panelVisible)) {
             Spinner(if (elsewhere == null) Modifier.align(Alignment.Center) else Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp), size = 44.dp)
+            if (session.lookingUp) {
+                Txt("Looking for a newer link", if (elsewhere == null) Modifier.align(Alignment.Center).padding(top = 104.dp) else Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp), color = Palette.Mist, maxLines = 1)
+            }
         }
         if (session.paused && session.status != Status.Failed && quiet && !session.locked && elsewhere == null) Paused(d.isTv, Modifier.align(Alignment.Center))
         if (session.status == Status.Failed && quiet) {
-            Failed(channel, canZap = session.queue.size > 1, onRetry = session::retry, onNext = { session.zap(1) }, modifier = Modifier.align(Alignment.Center))
+            Failed(channel, canZap = session.queue.size > 1, checked = session.listChecked, onRetry = session::retry, onNext = { session.zap(1) }, modifier = Modifier.align(Alignment.Center))
         }
 
         AnimatedVisibility(session.bannerVisible && quiet && !session.locked, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomStart)) {
@@ -672,7 +675,7 @@ private fun MenuRow(item: Item, tv: Boolean, onFocus: () -> Unit, modifier: Modi
 // ------------------------------------------------------------------- states
 
 @Composable
-private fun Failed(channel: Channel, canZap: Boolean, onRetry: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+private fun Failed(channel: Channel, canZap: Boolean, checked: Boolean, onRetry: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
     val d = LocalDimens.current
     val context = LocalContext.current
     val next = remember { FocusRequester() }
@@ -685,6 +688,7 @@ private fun Failed(channel: Channel, canZap: Boolean, onRetry: () -> Unit, onNex
         Txt(
             (if (channel.geoBlocked) "This stream is limited to viewers in its home country, or its broadcaster has taken it offline for now."
             else "The broadcaster's stream is offline or busy right now. It often comes back later.") +
+                (if (checked) " The channel list was checked just now and has no newer link for it." else "") +
                 (if (channel.youtube != null) " Its official stream is also on YouTube." else ""),
             color = Palette.Mist,
         )

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -49,6 +50,8 @@ object Repo {
     const val EXTRAS_URL = ""
 
     private const val STALE_AFTER_MS = 6 * 60 * 60 * 1000L
+    /** A list checked this recently is the latest there is: one more channel that will not play is no reason to ask again. */
+    private const val FRESH_ENOUGH_MS = 10 * 60 * 1000L
     private const val MIN_CHANNELS = 300
 
     private val _state = MutableStateFlow(RepoState())
@@ -106,6 +109,36 @@ object Repo {
     /** Checks iptv-org now. Safe to call from anywhere; overlapping calls run one after another. */
     fun refresh() {
         scope.launch { update(force = true) }
+    }
+
+    /** What [latest] found: the channel as the list has it now, and whether the list really is the latest. */
+    class Latest(val channel: Channel?, val checked: Boolean)
+
+    /**
+     * For a channel that will not play. The list on the device can be hours old, and links are
+     * repaired upstream every day: this makes sure the list is the latest (asking iptv-org now,
+     * unless it was asked in the last few minutes) and gives the channel as it stands there.
+     * The player then tries whatever link it has not tried yet.
+     */
+    suspend fun latest(channel: Channel): Latest {
+        if (!started) return Latest(null, false)
+        return withContext(Dispatchers.IO) {
+            val fresh = { System.currentTimeMillis() - prefs.getLong("checked", 0) < FRESH_ENOUGH_MS }
+            if (!fresh()) update(force = true) // (an unchanged list answers in a few hundred bytes)
+            Latest(asListedNow(channel, _state.value.catalog), fresh())
+        }
+    }
+
+    /**
+     * The same channel in a newer list. Channels are followed by their iptv-org id. One the list
+     * gives no id is known by its address, which is the very thing that changes when a link is
+     * repaired, so such a channel is found again by its name and country, if exactly one has them.
+     */
+    fun asListedNow(channel: Channel, catalog: Catalog?): Channel? {
+        if (catalog == null) return null
+        catalog.channel(channel.id)?.let { return it }
+        if (!channel.id.startsWith("u:")) return null
+        return (catalog.channels + catalog.adult).filter { it.name.equals(channel.name, ignoreCase = true) && it.country == channel.country }.singleOrNull()
     }
 
     private suspend fun update(force: Boolean): Unit = lock.withLock {

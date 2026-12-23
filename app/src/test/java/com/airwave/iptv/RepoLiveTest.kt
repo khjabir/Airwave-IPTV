@@ -52,5 +52,16 @@ class RepoLiveTest {
         assertNull(Repo.state.value.error)
         assertEquals("unchanged lists are not downloaded again", before["index.m3u"], File(dir, "index.m3u").lastModified())
         assertEquals(catalog.channels.size, Repo.state.value.catalog?.channels?.size)
+
+        // A channel that will not play asks for the channel as the latest list has it.
+        val some = catalog.channels.first { !it.id.startsWith("u:") }
+        val calls = dir.listFiles()!!.associate { it.name to it.lastModified() }
+        val t2 = System.currentTimeMillis()
+        val latest = kotlinx.coroutines.runBlocking { Repo.latest(some) }
+        println("LIVE look-up for ${some.name} took ${System.currentTimeMillis() - t2} ms")
+        assertTrue("the list counts as checked", latest.checked)
+        assertEquals(some.id, latest.channel?.id)
+        assertEquals("it was checked a moment ago, so nothing is fetched for this", calls, dir.listFiles()!!.associate { it.name to it.lastModified() })
+        assertTrue(System.currentTimeMillis() - t2 < 2000)
     }
 }

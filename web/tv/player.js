@@ -201,10 +201,11 @@ export class Player {
   start(delay) {
     const token = ++this.token;
     this.teardown();
-    this.failed = false;
+    this.failed = false; this.checked = false;
     this.restarts = 0;
     this.quality = null;
     this.show("p-error", false); this.show("p-sound", false); this.show("p-paused", false); this.show("p-wait", true);
+    this.$("p-wait-note").textContent = "";
     this.renderNow();
     this.showBanner();
     clearTimeout(this.timers.start);
@@ -215,13 +216,44 @@ export class Player {
     const channel = this.channel;
     const links = await rank(channel, this.native);
     if (token !== this.token) return;
-    for (const link of links) {
-      const ok = await this.tryLink(link, token);
+    if (await this.tryEach(links, token)) return; // (playing, or another channel was picked meanwhile)
+
+    // Every link the app knew has been tried. Before the viewer is told, the latest list is asked
+    // once whether the channel has a link that was not among them: links are repaired upstream
+    // every day, and the list on this device can be hours old. If there is one it plays, with
+    // nobody pressing anything, and the channel carries it from then on.
+    this.checked = false;
+    if (this.hooks.latest) {
+      this.$("p-wait-note").textContent = "Looking for a newer link";
+      let found = null;
+      try { found = await this.hooks.latest(channel); } catch { /* could not ask: told as before */ }
       if (token !== this.token) return;
-      if (ok) return;
-      this.teardown();
+      this.$("p-wait-note").textContent = "";
+      this.checked = Boolean(found && found.checked);
+      const tried = new Set([...channel.streams, ...links].map((l) => l.url));
+      const newer = found && found.channel ? found.channel.streams.filter((l) => !tried.has(l.url)) : [];
+      if (newer.length) {
+        this.queue = this.queue.slice(); // (the list it came from is not ours to change)
+        this.queue[this.index] = found.channel;
+        if (found.channel.id !== channel.id) this.hooks.onChannel(found.channel); // (one found again by name has a new id: the address bar should name it)
+        this.renderNow();
+        this.say("Found a newer link");
+        const ranked = await rank({ ...found.channel, streams: newer }, this.native);
+        if (token !== this.token) return;
+        if (await this.tryEach(ranked, token)) return;
+      }
     }
     this.fail();
+  }
+
+  /** Tries links in order. True when one is playing, and also when another channel was picked meanwhile: either way there is nothing more to do. */
+  async tryEach(links, token) {
+    for (const link of links) {
+      const ok = await this.tryLink(link, token);
+      if (token !== this.token || ok) return true;
+      this.teardown();
+    }
+    return false;
   }
 
   /** Resolves true once picture or sound is actually running, false if this link will not play here. */
@@ -359,6 +391,7 @@ export class Player {
     this.$("p-error-text").textContent =
       (c.geo ? "This stream is limited to viewers in its home country, or is offline for now."
         : "The stream is offline, or its server doesn't allow playback in a web browser. The Android app can often play what a browser can't.")
+      + (this.checked ? " The channel list was checked just now and has no newer link for it." : "")
       + (c.youtube ? " Its official stream is also on YouTube." : "");
     const error = this.$("p-error");
     error.querySelector('[data-act="next"]').hidden = this.queue.length < 2;

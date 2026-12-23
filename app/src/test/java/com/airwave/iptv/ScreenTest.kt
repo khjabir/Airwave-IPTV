@@ -780,6 +780,26 @@ class ScreenTest {
         rule.runOnUiThread { session.close() }
     }
 
+    @Test @Config(qualifiers = TV)
+    fun `tv player looks for a newer link before it gives up, and says what it found`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val answer = kotlinx.coroutines.CompletableDeferred<com.airwave.iptv.data.Repo.Latest>()
+        val session = PlayerSession(context, firstRow.take(3), 0, ranker = { emptyList() }, latest = { answer.await() })
+        show(remote = true) { PlayerScreen(session, onExit = {}) }
+        rule.runOnUiThread { session.start() }
+        settle()
+        assertTrue("no link played: the latest list is being asked", session.lookingUp && session.status == com.airwave.iptv.player.Status.Loading)
+        rule.onNodeWithText("Looking for a newer link").assertIsDisplayed()
+        shot("tv_player_looking")
+        rule.runOnUiThread { answer.complete(com.airwave.iptv.data.Repo.Latest(firstRow[0], true)) }
+        settle()
+        assertEquals("the list has nothing that was not tried", com.airwave.iptv.player.Status.Failed, session.status)
+        rule.onNodeWithText("The channel list was checked just now and has no newer link for it.", substring = true).assertIsDisplayed()
+        assertEquals("the remote is on the way out, as before", "Next channel", focusedLabel())
+        shot("tv_player_failed_checked")
+        rule.runOnUiThread { session.close() }
+    }
+
     @Test @Config(qualifiers = "w412dp-h420dp-port-xxhdpi")
     fun `in half a split screen the player keeps its controls within reach`() {
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -13,7 +13,9 @@ import androidx.media3.common.Tracks
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.airwave.iptv.data.CatalogBuilder
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.Stream
 import com.airwave.iptv.data.UserStore
 import com.airwave.iptv.player.Aspect
@@ -118,6 +120,98 @@ class PlayerControlsTest {
         alone.start(); idle()
         assertFalse("with one channel there is nothing to skip to", alone.mediaSession!!.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
         alone.close()
+    }
+
+    private fun channel(id: String, name: String, vararg links: String, country: String = "IN") =
+        Channel(id, name, null, country, emptyList(), emptyList(), false, false, links.map { Stream("https://example.invalid/$it") })
+
+    @Test fun `when no link plays the latest list is asked once, and a newer link plays by itself`() {
+        val old = channel("c1", "Channel 1", "old.m3u8")
+        val repaired = channel("c1", "Channel 1", "new.m3u8", "old.m3u8")
+        var asked = 0
+        val s = PlayerSession(context, listOf(old) + channels(3).drop(1), 0, ranker = { it.streams }, latest = { asked++; Repo.Latest(repaired, true) })
+        s.start(); idle()
+        val tv = FakeTv()
+        s.playOn(tv); idle()
+        assertEquals(listOf("https://example.invalid/old.m3u8"), tv.played)
+        assertEquals("nothing is asked while there is still a link to try", 0, asked)
+
+        tv.tell!!(RemoteState.Failed); idle()
+        assertEquals("the only link failed: the latest list is asked", 1, asked)
+        assertEquals("and the link that was not tried yet plays, with nobody pressing anything", listOf("https://example.invalid/old.m3u8", "https://example.invalid/new.m3u8"), tv.played)
+        assertEquals(Status.Loading, s.status)
+        assertFalse(s.lookingUp)
+        assertEquals("Found a newer link", s.notice)
+        assertEquals("the channel carries its new links from now on", listOf("https://example.invalid/new.m3u8", "https://example.invalid/old.m3u8"), s.channel.streams.map { it.url })
+        tv.tell!!(RemoteState.Playing)
+        assertEquals(Status.Playing, s.status)
+
+        tv.tell!!(RemoteState.Failed); idle()
+        assertEquals("it was playing: the same link once more", 3, tv.played.size)
+        tv.tell!!(RemoteState.Failed); idle()
+        assertEquals("then the viewer is told. The list is not asked a second time for the same attempt", Status.Failed to 1, s.status to asked)
+        assertTrue(s.listChecked)
+        assertEquals("the link already known to be dead is not played again", 3, tv.played.size)
+
+        s.retry(); idle()
+        tv.tell!!(RemoteState.Failed); idle(); tv.tell!!(RemoteState.Failed); idle()
+        assertEquals("Try again starts over, and that includes asking", 2, asked)
+        s.close()
+    }
+
+    @Test fun `with no newer link, or no way to ask, the viewer is told as before`() {
+        val old = channel("c1", "Channel 1", "old.m3u8")
+        fun failing(latest: suspend (Channel) -> Repo.Latest): PlayerSession {
+            val s = PlayerSession(context, listOf(old), 0, ranker = { it.streams }, latest = latest)
+            s.start(); idle()
+            val tv = FakeTv()
+            s.playOn(tv); idle()
+            tv.tell!!(RemoteState.Failed); idle()
+            assertEquals("nothing else was played", 1, tv.played.size)
+            return s
+        }
+        val same = failing { Repo.Latest(old, true) }
+        assertEquals(Status.Failed, same.status)
+        assertTrue("the list was checked, and says so on the screen", same.listChecked)
+        same.close()
+
+        val offline = failing { Repo.Latest(old, false) }
+        assertEquals(Status.Failed, offline.status)
+        assertFalse("the list could not be reached: no claim that it was checked", offline.listChecked)
+        offline.close()
+
+        val delisted = failing { Repo.Latest(null, true) }
+        assertEquals(Status.Failed, delisted.status)
+        delisted.close()
+
+        val broken = failing { throw java.io.IOException("no route to host") }
+        assertEquals("a look-up that goes wrong is not a crash", Status.Failed, broken.status)
+        assertFalse(broken.listChecked)
+        broken.close()
+
+        // On this device a channel whose links all fail is still marked, but only once the look-up found nothing.
+        val here = PlayerSession(context, channels(2), 0, ranker = { emptyList() }, latest = { Repo.Latest(channel("c1", "Channel 1", "1.m3u8"), true) })
+        here.start(); idle(600)
+        assertEquals(Status.Failed, here.status)
+        assertEquals(setOf("c1"), UserStore.broken.value)
+        here.close()
+    }
+
+    @Test fun `a channel is found again in a newer list by its id, or by name when it has none`() {
+        val listed = listOf(
+            channel("Asia.in@SD", "Asia TV", "asia-new.m3u8"),
+            channel("u:https://example.invalid/kerala-new.m3u8", "Kerala Local", "kerala-new.m3u8"),
+            channel("u:https://example.invalid/twin-a.m3u8", "Twin TV", "twin-a.m3u8"),
+            channel("u:https://example.invalid/twin-b.m3u8", "Twin TV", "twin-b.m3u8"),
+            channel("u:https://example.invalid/kerala-us.m3u8", "Kerala Local", "kerala-us.m3u8", country = "US"),
+        )
+        val catalog = CatalogBuilder.organize(listed, 1L)
+        assertEquals("by its id", "https://example.invalid/asia-new.m3u8", Repo.asListedNow(channel("Asia.in@SD", "Asia TV", "asia-old.m3u8"), catalog)!!.streams[0].url)
+        assertNull("a channel with an id that is gone from the list is gone", Repo.asListedNow(channel("Gone.in@SD", "Asia TV", "x.m3u8"), catalog))
+        val moved = Repo.asListedNow(channel("u:https://example.invalid/kerala-old.m3u8", "kerala local", "kerala-old.m3u8"), catalog)
+        assertEquals("one with no id is known by its address, so it is found by name and country", "https://example.invalid/kerala-new.m3u8", moved!!.streams[0].url)
+        assertNull("but not when two channels share the name", Repo.asListedNow(channel("u:https://example.invalid/twin-old.m3u8", "Twin TV", "twin-old.m3u8"), catalog))
+        assertNull(Repo.asListedNow(channel("Asia.in@SD", "Asia TV", "asia-old.m3u8"), null))
     }
 
     /** A TV that records what it was asked to do. */
