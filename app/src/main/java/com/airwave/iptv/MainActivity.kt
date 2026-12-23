@@ -1,5 +1,15 @@
 package com.airwave.iptv
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import com.airwave.iptv.ui.Motion
+import com.airwave.iptv.ui.RowShape
+import com.airwave.iptv.ui.surface
+import com.airwave.iptv.ui.Arriving
+import com.airwave.iptv.ui.backdrop
 import com.airwave.iptv.ui.LocalScreenBack
 import android.content.Context
 import android.content.Intent
@@ -120,7 +130,7 @@ fun appActions(context: Context) = Actions(
             openYouTube(context, youtube) // a channel that exists only on YouTube opens there
         } else {
             PlayQueue.set(list, index)
-            context.startActivity(Intent(context, PlayerActivity::class.java))
+            context.startActivity(Intent(context, PlayerActivity::class.java)) // each screen says how it arrives: see arriveWith()
         }
     },
     openGroup = { key -> context.startActivity(Intent(context, GridActivity::class.java).putExtra(GridActivity.GROUP, key)) },
@@ -173,7 +183,7 @@ fun MainContent(
     var searchFor by rememberSaveable { mutableStateOf<String?>(null) }
     val catalog = state.catalog
 
-    Box(Modifier.fillMaxSize().background(Palette.Night).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Box(Modifier.fillMaxSize().backdrop().windowInsetsPadding(WindowInsets.safeDrawing)) {
         if (catalog == null) {
             if (state.error != null && !state.refreshing) {
                 Notice("Can't load channels", state.error, Modifier.fillMaxSize()) {
@@ -219,7 +229,7 @@ fun MainContent(
         val screenBack = remember { mutableStateOf<(() -> Unit)?>(null) }
 
         val content: @Composable () -> Unit = {
-            CompositionLocalProvider(LocalScreenBack provides screenBack) { holder.SaveableStateProvider(tab.name) {
+            CompositionLocalProvider(LocalScreenBack provides screenBack) { Arriving(tab, Modifier.fillMaxSize()) { holder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Home -> HomeScreen(catalog, favourites, recents, favouriteSet, actions, firstCard)
                     Tab.Browse -> BrowseScreen(catalog, actions)
@@ -227,7 +237,7 @@ fun MainContent(
                     Tab.Search -> SearchScreen(catalog, favouriteSet, actions, startWith = searchFor)
                     Tab.Settings -> SettingsScreen(state, actions)
                 }
-            } }
+            } } }
         }
 
         if (d.isTv) {
@@ -275,8 +285,11 @@ fun MainContent(
 
 @Composable
 private fun Rail(selected: Tab, requesters: Map<Tab, FocusRequester>, onSelect: (Tab) -> Unit) {
+    val hair = if (Palette.tones.edge != null) Palette.Hairline else Color.Transparent
     Column(
-        Modifier.width(92.dp).fillMaxHeight().background(Palette.Deep).padding(top = 27.dp, bottom = 27.dp)
+        Modifier.width(92.dp).fillMaxHeight().background(Palette.Deep)
+            .drawBehind { drawLine(hair, Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height)) }
+            .padding(top = 27.dp, bottom = 27.dp)
             .focusRestorer(requesters.getValue(selected)).focusGroup(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -293,8 +306,14 @@ private fun Rail(selected: Tab, requesters: Map<Tab, FocusRequester>, onSelect: 
                         .focusRequester(requesters.getValue(tab))
                         .pressable(press, label = tab.label, onFocus = { onSelect(tab) }, onClick = { onSelect(tab) })
                         .width(76.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (press.focused) Palette.Kasavu else if (active) Palette.Reed else Palette.Deep)
+                        .then(
+                            when {
+                                press.focused -> Modifier.background(Palette.Kasavu, RowShape)
+                                active -> Modifier.surface(RowShape)
+                                else -> Modifier
+                            },
+                        )
+                        .clip(RowShape)
                         .padding(vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -318,17 +337,30 @@ fun BrandMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Palette.Deep).height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+    val hair = Palette.Hairline
+    Row(
+        Modifier.fillMaxWidth().background(Palette.Deep).drawBehind { drawLine(hair, Offset(0f, 0.5f), Offset(size.width, 0.5f)) }.height(62.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         for (tab in Tab.entries) {
             val press = remember { PressState() }
             val active = tab == selected
+            // The chosen tab's icon sits on a small lit pill, which fades in as the screen changes.
+            val chosen = animateFloatAsState(if (active) 1f else 0f, Motion.spec(Motion.BASE), label = "tab")
+            val pill = Palette.ReedHi
             Column(
                 Modifier.weight(1f).fillMaxHeight().pressable(press, label = tab.label, onClick = { onSelect(tab) }),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(tab.icon, if (active) Palette.Kasavu else Palette.Mist, size = 22.dp)
-                Spacer(Modifier.height(2.dp))
+                Box(
+                    Modifier.size(width = 52.dp, height = 28.dp).drawBehind {
+                        val f = chosen.value
+                        if (f > 0f) drawRoundRect(pill.copy(alpha = pill.alpha * f), cornerRadius = CornerRadius(size.height / 2))
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(tab.icon, if (active) Palette.Kasavu else Palette.Mist, size = 22.dp) }
+                Spacer(Modifier.height(1.dp))
                 Txt(tab.label, style = Type.small, color = if (active) Palette.Cotton else Palette.Mist, maxLines = 1)
             }
         }

@@ -1,5 +1,7 @@
 package com.airwave.iptv.ui
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.background
@@ -29,13 +31,48 @@ object LogoTones {
     val LightPlate = 0xFFF1ECDF.toInt()
     val DarkPlate = 0xFF17373A.toInt()
     private val cache = LruCache<String, Int>(6000)
+    private val vivid = LruCache<String, Int>(6000)
 
     fun peek(url: String?): Int? = url?.let { cache.get(it) }
+
+    /** The logo's own strongest colour, once the logo has been seen; null for a grey one. */
+    fun vivid(url: String?): Int? = url?.let { vivid.get(it) }?.takeIf { it != 0 }
 
     fun remember(url: String, bitmap: Bitmap): Int {
         val tone = runCatching { toneOf(bitmap) }.getOrDefault(DarkPlate)
         cache.put(url, tone)
+        vivid.put(url, runCatching { vividOf(bitmap) }.getOrDefault(0))
         return tone
+    }
+
+    /**
+     * The colour a logo is mostly made of, grey aside: the fullest of twelve slices of the colour
+     * wheel, averaged. Read from the same few pixels the plate is chosen by, once per logo.
+     * 0 when the logo has no colour to speak of.
+     */
+    fun vividOf(bitmap: Bitmap): Int {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 4 || h < 4) return 0
+        val weight = FloatArray(12)
+        val red = FloatArray(12); val green = FloatArray(12); val blue = FloatArray(12)
+        val hsv = FloatArray(3)
+        val steps = 12
+        for (gy in 0 until steps) for (gx in 0 until steps) {
+            val p = bitmap.getPixel(((gx + 0.5f) * w / steps).toInt(), ((gy + 0.5f) * h / steps).toInt())
+            val a = (p ushr 24) / 255f
+            if (a < 0.5f) continue
+            android.graphics.Color.colorToHSV(p, hsv)
+            if (hsv[1] < 0.35f || hsv[2] < 0.3f) continue
+            val slice = (hsv[0] / 30f).toInt() % 12
+            val by = a * hsv[1] * hsv[2]
+            weight[slice] += by
+            red[slice] += by * (p shr 16 and 0xFF); green[slice] += by * (p shr 8 and 0xFF); blue[slice] += by * (p and 0xFF)
+        }
+        val best = weight.indices.maxBy { weight[it] }
+        if (weight[best] < 1.5f) return 0 // a speck of colour in a grey logo is not its colour
+        val by = weight[best]
+        return android.graphics.Color.rgb((red[best] / by).toInt(), (green[best] / by).toInt(), (blue[best] / by).toInt())
     }
 
     fun toneOf(bitmap: Bitmap): Int {
@@ -71,18 +108,35 @@ object LogoTones {
 
 private val InitialTints = longArrayOf(0xFF1F4A4D, 0xFF3B4A2A, 0xFF4A2F3F, 0xFF5A3A22, 0xFF2D3F5C, 0xFF21494C)
 
+private fun initialTint(name: String) = InitialTints[(name.hashCode() and 0x7FFFFFFF) % InitialTints.size]
+
+/**
+ * The light a channel lends the page in the Glass look: its logo's own colour, or the colour of
+ * its initials plate, brought to an even strength so no channel floods the screen and none vanishes.
+ * Unspecified when the logo is grey or has not arrived yet; the page then keeps its own light.
+ */
+fun lightOf(channel: Channel): Color {
+    val from = LogoTones.vivid(channel.logo) ?: if (channel.logo == null) initialTint(channel.name).toInt() else return Color.Unspecified
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(from, hsv)
+    hsv[1] = hsv[1].coerceIn(0.55f, 0.85f)
+    hsv[2] = 0.82f
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
 @Composable
 fun LogoPlate(channel: Channel, modifier: Modifier = Modifier) {
     val url = channel.logo
     var tone by remember(url) { mutableStateOf(LogoTones.peek(url)) }
     var failed by remember(url) { mutableStateOf(false) }
     if (url == null || failed) {
-        val tint = InitialTints[(channel.name.hashCode() and 0x7FFFFFFF) % InitialTints.size]
-        BoxWithConstraints(modifier.background(Color(tint)), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(modifier.background(Color(initialTint(channel.name))).sheen(), contentAlignment = Alignment.Center) {
             Txt(initials(channel.name), style = Type.heading.copy(fontSize = (maxHeight.value * 0.36f).sp), color = Palette.Cotton.copy(alpha = 0.92f), maxLines = 1)
         }
     } else {
-        BoxWithConstraints(modifier.background(Color(tone ?: LogoTones.DarkPlate)), contentAlignment = Alignment.Center) {
+        // The dark plate is the look's own; a logo's carried background and the pale plate stay as they are.
+        val plate = tone?.takeIf { it != LogoTones.DarkPlate }?.let(::Color) ?: Palette.tones.plate
+        BoxWithConstraints(modifier.background(plate).sheen(), contentAlignment = Alignment.Center) {
             AsyncImage(
                 model = url,
                 contentDescription = null,
@@ -99,6 +153,11 @@ fun LogoPlate(channel: Channel, modifier: Modifier = Modifier) {
         }
     }
 }
+
+private val Sheen = Brush.verticalGradient(0f to Color(0x24FFFFFF), 0.55f to Color.Transparent)
+
+/** Glass only: light catching the upper half of a plate. One gradient, drawn with the plate. */
+private fun Modifier.sheen(): Modifier = if (Palette.tones.edge == null) this else drawBehind { drawRect(Sheen) }
 
 /** "Mazhavil Manorama" -> "MM", "24 News" -> "24". */
 fun initials(name: String): String {

@@ -1,5 +1,10 @@
 package com.airwave.iptv.ui
 
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.State
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.alpha
@@ -179,14 +184,56 @@ fun Modifier.pressable(
     )
 }
 
+/**
+ * How large an element is drawn: a little bigger under the highlight, a little smaller while pressed.
+ * Read it inside graphicsLayer { }, where a change only redraws; read anywhere else, every frame
+ * of the movement would rebuild the element.
+ */
 @Composable
-fun focusScale(state: PressState, focused: Float = 1.08f): Float {
+fun focusScale(state: PressState, focused: Float = 1.08f): State<Float> {
     val target = if (state.pressed) 0.97f else if (state.focused) focused else 1f
-    val scale by animateFloatAsState(target, spring(dampingRatio = 0.75f, stiffness = 700f), label = "focus")
-    return scale
+    return animateFloatAsState(target, if (Motion.full) spring(dampingRatio = 0.75f, stiffness = 700f) else snap(), label = "focus")
+}
+
+/** 0 at rest, 1 under the highlight, moving quickly between the two. For drawing, like [focusScale]. */
+@Composable
+fun focusGlow(state: PressState): State<Float> =
+    animateFloatAsState(if (state.focused) 1f else 0f, Motion.spec(Motion.FAST), label = "ring")
+
+/**
+ * The highlight: a gold ring hugging the outside of the element and, in the Glass look, a soft halo
+ * around it. It is only drawn, around an element that stays the size it was: nothing is laid out
+ * again when the highlight arrives or leaves.
+ */
+fun Modifier.focusRing(lit: State<Float>, corner: Dp = 10.dp, rest: Color = Color.Transparent, restWidth: Dp = 1.dp): Modifier {
+    val halo = Palette.tones.edge != null
+    return drawWithContent {
+        drawContent()
+        val f = lit.value
+        val r = corner.toPx()
+        if (f < 1f && rest.alpha > 0f) {
+            val w = restWidth.toPx()
+            drawRoundRect(rest.copy(alpha = rest.alpha * (1f - f)), Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(r - w / 2), Stroke(w))
+        }
+        if (f <= 0f) return@drawWithContent
+        val w = 3.dp.toPx()
+        val out = w / 2
+        if (halo) {
+            val step = 2.dp.toPx()
+            for (i in 1..5) {
+                val o = w + i * step - step / 2
+                drawRoundRect(
+                    Palette.Kasavu.copy(alpha = f * 0.20f * (1f - i / 6f)),
+                    Offset(-o, -o), Size(size.width + 2 * o, size.height + 2 * o), CornerRadius(r + o), Stroke(step + 1f),
+                )
+            }
+        }
+        drawRoundRect(Palette.Kasavu.copy(alpha = f), Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), CornerRadius(r + out), Stroke(w))
+    }
 }
 
 val PlateShape = RoundedCornerShape(10.dp)
+val RowShape = RoundedCornerShape(12.dp)
 
 // ------------------------------------------------------------------ cards
 
@@ -202,26 +249,32 @@ fun ChannelCard(
 ) {
     val press = remember { PressState() }
     val scale = focusScale(press)
+    val lit = focusGlow(press)
+    val ambient = LocalAmbient.current
     // A channel that didn't play here lately stays in its place, drawn faint, until it works again.
     val faint = channel.id in LocalBroken.current && !nowPlaying
-    Column(modifier.pressable(press, label = channel.name, onFocus = onFocus, onLongClick = onLongClick, onClick = onClick).alpha(if (faint) 0.42f else 1f)) {
+    Column(
+        modifier
+            .zIndex(if (press.focused) 1f else 0f) // its halo lies over the neighbours, not under one of them
+            .pressable(press, label = channel.name, onFocus = { ambient.tint = lightOf(channel); onFocus?.invoke() }, onLongClick = onLongClick, onClick = onClick)
+            .alpha(if (faint) 0.42f else 1f),
+    ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .border(
-                    width = if (press.focused) 3.dp else if (nowPlaying) 2.dp else 1.dp,
-                    color = if (press.focused) Palette.Kasavu else if (nowPlaying) Palette.Cotton else Palette.Hairline,
-                    shape = PlateShape,
-                )
-                .padding(if (press.focused) 3.dp else 0.dp)
-                .clip(if (press.focused) RoundedCornerShape(7.dp) else PlateShape)
+                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                .focusRing(lit, rest = if (nowPlaying) Palette.Cotton else Palette.Hairline, restWidth = if (nowPlaying) 2.dp else 1.dp)
+                .clip(PlateShape)
         ) {
             LogoPlate(channel, Modifier.fillMaxSize())
-            if (favourite) {
+            // The heart pops in when a channel is made a favourite, and shrinks away when it stops being one.
+            val heart by animateFloatAsState(if (favourite) 1f else 0f, if (Motion.full) spring(dampingRatio = 0.55f, stiffness = 500f) else snap(), label = "heart")
+            if (favourite || heart > 0.01f) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).background(Palette.Night.copy(alpha = 0.78f), CircleShape),
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
+                        .graphicsLayer { scaleX = heart; scaleY = heart; alpha = heart.coerceIn(0f, 1f) }
+                        .background(Color(0xC7000000), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Favorite, Palette.Chethi, size = 12.dp) }
             }
@@ -242,15 +295,15 @@ fun ChannelCard(
 fun SeeAllCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val press = remember { PressState() }
     val scale = focusScale(press)
-    Column(modifier.pressable(press, label = "See all $count", onClick = onClick)) {
+    val lit = focusGlow(press)
+    Column(modifier.zIndex(if (press.focused) 1f else 0f).pressable(press, label = "See all $count", onClick = onClick)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .border(if (press.focused) 3.dp else 1.dp, if (press.focused) Palette.Kasavu else Palette.Hairline, PlateShape)
-                .clip(PlateShape)
-                .background(Palette.Deep),
+                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                .focusRing(lit, rest = Palette.Hairline)
+                .surface(PlateShape, Palette.Deep),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -268,13 +321,14 @@ fun SeeAllCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
 fun GroupTile(title: String, count: Int, badge: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val press = remember { PressState() }
     val scale = focusScale(press, focused = 1.05f)
+    val lit = focusGlow(press)
     Row(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .zIndex(if (press.focused) 1f else 0f)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .pressable(press, label = "$title, $count channels", onClick = onClick)
-            .border(if (press.focused) 3.dp else 1.dp, if (press.focused) Palette.Kasavu else Palette.Hairline, PlateShape)
-            .clip(PlateShape)
-            .background(if (press.focused) Palette.ReedHi else Palette.Reed)
+            .focusRing(lit, rest = if (Palette.tones.edge == null) Palette.Hairline else Color.Transparent)
+            .surface(PlateShape, if (press.focused) Palette.ReedHi else Palette.Reed)
             .height(64.dp)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -303,18 +357,14 @@ fun PillButton(
 ) {
     val press = remember { PressState() }
     val scale = focusScale(press, focused = 1.05f)
-    val background = when {
-        press.focused -> Palette.Kasavu
-        selected -> Palette.Cotton
-        else -> Palette.Reed
-    }
-    val content = if (press.focused || selected) Palette.Ink else Palette.Cotton
+    val solid = press.focused || selected
+    val content = if (solid) Palette.Ink else Palette.Cotton
     Row(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .pressable(press, label = text, onClick = onClick)
+            .then(if (solid) Modifier.background(if (press.focused) Palette.Kasavu else Palette.Cotton, CircleShape) else Modifier.surface(CircleShape))
             .clip(CircleShape)
-            .background(background)
             .height(40.dp)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -334,11 +384,11 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
     val scale = focusScale(press)
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .pressable(press, label = label, onClick = onClick)
             .size(size)
-            .clip(CircleShape)
-            .background(if (press.focused) Palette.Kasavu else Palette.Reed.copy(alpha = 0.85f)),
+            .then(if (press.focused) Modifier.background(Palette.Kasavu, CircleShape) else Modifier.surface(CircleShape, Palette.Round))
+            .clip(CircleShape),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, if (press.focused) Palette.Ink else tint, size = size / 2) }
 }
@@ -351,8 +401,8 @@ fun ListRow(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, v
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (ink) Palette.Kasavu else if (press.pressed) Palette.Reed else Palette.Deep)
+            .then(if (ink) Modifier.background(Palette.Kasavu, RowShape) else Modifier.surface(RowShape, if (press.pressed) Palette.ReedHi else Palette.Reed))
+            .clip(RowShape)
             .pressable(press, label = title, onFocus = onFocus, onClick = onClick)
             .heightIn(min = 54.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),

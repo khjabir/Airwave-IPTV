@@ -1,5 +1,7 @@
 package com.airwave.iptv.ui
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.Crossfade
 import com.airwave.iptv.data.UserStore
 import com.airwave.iptv.spoken
 import com.airwave.iptv.spokenName
@@ -178,13 +180,16 @@ fun HomeScreen(
 /** TV only: the full name and details of whichever channel the remote is on. */
 @Composable
 private fun NowHighlighted(channel: Channel?, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().height(92.dp), verticalArrangement = Arrangement.Center) {
-        if (channel != null) {
-            Txt(channel.name, style = Type.display, maxLines = 1)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (part in describe(channel)) Txt(part, color = Palette.Mist, maxLines = 1)
-                cautionFor(channel)?.let { Txt(it, color = Palette.Kasavu, maxLines = 1) }
+    // As the highlight moves, one channel's name gives way to the next in a quick fade.
+    Crossfade(channel, modifier.fillMaxWidth().height(92.dp), Motion.spec(Motion.FAST), label = "highlighted") { shown ->
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            if (shown != null) {
+                Txt(shown.name, style = Type.display, maxLines = 1)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (part in describe(shown)) Txt(part, color = Palette.Mist, maxLines = 1)
+                    cautionFor(shown)?.let { Txt(it, color = Palette.Kasavu, maxLines = 1) }
+                }
             }
         }
     }
@@ -297,7 +302,10 @@ fun ChannelGrid(
                             favourite = channel.id in favouriteIds,
                             onClick = { actions.play(list, i) },
                             onLongClick = { actions.toggleFavourite(channel) },
-                            modifier = if (s == 0 && i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+                            // When the list changes order (arranging favourites, a search narrowing) cards glide to their new places.
+                            modifier = Modifier
+                                .animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = if (Motion.full) spring(dampingRatio = 0.9f, stiffness = 380f) else null)
+                                .then(if (s == 0 && i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier),
                         )
                     }
                 }
@@ -499,7 +507,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
         Column(Modifier.fillMaxSize()) {
             ScreenTitle("Search", null)
             Row(
-                Modifier.padding(horizontal = d.edge).fillMaxWidth().height(48.dp).clip(CircleShape).background(Palette.Reed).padding(start = 16.dp, end = if (canSpeak) 4.dp else 16.dp),
+                Modifier.padding(horizontal = d.edge).fillMaxWidth().height(48.dp).surface(CircleShape).clip(CircleShape).padding(start = 16.dp, end = if (canSpeak) 4.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Filled.Search, Palette.Mist, size = 20.dp)
@@ -527,7 +535,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
 @Composable
 private fun QueryLine(query: String) {
     Row(
-        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(Palette.Deep).padding(horizontal = 14.dp),
+        Modifier.fillMaxWidth().height(44.dp).surface(RoundedCornerShape(10.dp), Palette.Deep).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (query.isEmpty()) Txt("Channel name", color = Palette.Dusk) else Txt(query, style = Type.title, maxLines = 1)
@@ -558,12 +566,15 @@ private fun RemoteKeyboard(onType: (String) -> Unit, onDelete: () -> Unit, onCle
     }
 }
 
+private val KeyShape = RoundedCornerShape(8.dp)
+
 @Composable
 private fun KeyCap(label: String, modifier: Modifier, onClick: () -> Unit) {
     val press = remember { PressState() }
     Box(
-        modifier.pressable(press, label = label, onClick = onClick).clip(RoundedCornerShape(8.dp))
-            .background(if (press.focused) Palette.Kasavu else Palette.Reed),
+        modifier.pressable(press, label = label, onClick = onClick)
+            .then(if (press.focused) Modifier.background(Palette.Kasavu, KeyShape) else Modifier.surface(KeyShape))
+            .clip(KeyShape),
         contentAlignment = Alignment.Center,
     ) { Txt(label, style = if (label.length == 1) Type.title else Type.label, color = if (press.focused) Palette.Ink else Palette.Cotton) }
 }

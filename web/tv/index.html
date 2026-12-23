@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Airwave IPTV</title>
   <meta name="description" content="Live TV in your browser, from the public iptv-org channel list. Works with a TV remote, a keyboard, a mouse or a finger.">
-  <meta name="theme-color" content="#0A1C1F">
+  <meta name="theme-color" content="#06090D">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,9 +13,30 @@
   <link rel="icon" type="image/png" href="/assets/icons/favicon.png">
   <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://iptv-org.github.io" crossorigin>
+  <!-- The chosen look goes on before anything is drawn, so the page never flashes from one look to another.
+       "lite" marks TVs and small devices, which get every look without the one frosted strip. -->
+  <script>
+    (function () {
+      var d = document.documentElement, look = "glass";
+      try {
+        var saved = JSON.parse(localStorage.getItem("airwave.look"));
+        if (saved === "black" || saved === "backwater") look = saved;
+        if (localStorage.getItem("airwave.motion") === "false") d.dataset.motion = "less";
+      } catch (e) {}
+      d.dataset.look = look;
+      var tv = /\b(TV|Tizen|Web0S|webOS|BRAVIA|AFT[A-Z]|CrKey|HbbTV|NetCast|VIDAA|PlayStation|Xbox)\b/i.test(navigator.userAgent);
+      var small = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+      var plain = window.matchMedia && matchMedia("(prefers-reduced-transparency: reduce)").matches;
+      var slow = false;
+      try { slow = localStorage.getItem("airwave.lite") === "true"; } catch (e) {} // it was tried here once, and the frames came slowly
+      if (tv || small || plain || slow) d.classList.add("lite");
+    })();
+  </script>
   <link rel="stylesheet" href="/tv/app.css">
 </head>
 <body>
+  <div class="light" aria-hidden="true"></div>
+  <div class="light" aria-hidden="true"></div>
   <div class="app" id="app">
     <nav class="rail" id="rail" data-group aria-label="Sections">
       <a class="brand" href="/" title="About Airwave IPTV" aria-label="About Airwave IPTV"><img src="/assets/icons/mark.png" alt=""></a>

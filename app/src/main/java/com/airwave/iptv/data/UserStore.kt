@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** How the app is dressed. The words shown for each live with the screens, in ui/Theme.kt. */
+enum class Look { Glass, Black, Backwater }
+
 /** What to do when the viewer leaves the player on a phone. */
 enum class Leave(val title: String, val detail: String) {
     Window("Small window", "The picture keeps playing in a corner"),
@@ -46,6 +49,12 @@ object UserStore {
     private val _leave = MutableStateFlow(Leave.Window)
     val leave: StateFlow<Leave> = _leave
 
+    private val _look = MutableStateFlow(Look.Glass)
+    val look: StateFlow<Look> = _look
+    /** Movement between screens and under the highlight. Off keeps only what is needed to follow along. */
+    private val _motion = MutableStateFlow(true)
+    val motion: StateFlow<Boolean> = _motion
+
     private val _taste = MutableStateFlow(Taste())
     /** What the catalogue is built around. Changes whenever a choice that reshapes the lists changes. */
     val taste: StateFlow<Taste> = _taste
@@ -66,6 +75,12 @@ object UserStore {
         _hiddenCategories.value = load("hiddenCategories").map { if (it == NO_CATEGORY_SAVED) Taste.NO_CATEGORY else it }.toSet()
         _hideBroken.value = prefs.getBoolean("hideBroken", false)
         _leave.value = Leave.entries.firstOrNull { it.name == prefs.getString("leave", null) } ?: Leave.Window
+        // Devices Android itself calls low on memory start with the look that costs least to draw.
+        val modest = runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        }.getOrDefault(false)
+        _look.value = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: if (modest) Look.Black else Look.Glass
+        _motion.value = prefs.getBoolean("motion", !modest)
         val cutoff = clock() - BROKEN_FOR_MS
         failedAt = load("failed").mapNotNull { line ->
             val tab = line.indexOf('\t')
@@ -161,6 +176,16 @@ object UserStore {
         _hideBroken.value = on
         prefs.edit().putBoolean("hideBroken", on).apply()
         publishTaste()
+    }
+
+    fun setLook(look: Look) {
+        _look.value = look
+        prefs.edit().putString("look", look.name).apply()
+    }
+
+    fun setMotion(on: Boolean) {
+        _motion.value = on
+        prefs.edit().putBoolean("motion", on).apply()
     }
 
     fun setLeave(mode: Leave) {

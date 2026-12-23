@@ -14,6 +14,7 @@ import coil3.request.SuccessResult
 import com.airwave.iptv.data.Catalog
 import com.airwave.iptv.data.CatalogBuilder
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Extras
 import com.airwave.iptv.data.Repo
 import java.io.File
 import java.io.IOException
@@ -31,7 +32,16 @@ object TestData {
         Repo.buildFrom(File(dir, "index.m3u"), File(dir, "index.language.m3u").takeIf { it.isFile }, File(dir, "streams.json").takeIf { it.isFile })
     }
 
-    fun catalog(): Catalog = CatalogBuilder.organize(realChannels() ?: fixtureChannels(), System.currentTimeMillis() - 2 * 3_600_000L)
+    /**
+     * The catalogue the screens are shown with. On the real list, the app's own bundled extras are
+     * applied as the app applies them, so a screenshot never shows a channel the app leaves out.
+     */
+    fun catalog(): Catalog {
+        val real = realChannels()?.let { all ->
+            File("src/main/assets/extra_channels.json").takeIf { it.isFile }?.let { CatalogBuilder.applyExtras(all, Extras.parse(it.readText())) } ?: all
+        }
+        return CatalogBuilder.organize(real ?: fixtureChannels(), System.currentTimeMillis() - 2 * 3_600_000L)
+    }
 
     /** Serves logos from a local folder (files named by the SHA-1 of their address) so screenshots need no network. */
     @OptIn(DelicateCoilApi::class)

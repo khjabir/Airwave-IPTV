@@ -29,7 +29,7 @@ fun UpdatePrompt(update: Update, installed: String, state: Install, onDownload: 
     val first = remember { FocusRequester() }
     val size = if (update.bytes > 0) " of about %.1f MB".format(update.bytes / 1_048_576.0) else ""
     Column(
-        Modifier.fillMaxSize().background(Palette.Night).padding(horizontal = d.edge), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxSize().backdrop().padding(horizontal = d.edge), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Txt("Airwave ${update.version} is ready", style = Type.heading)
         Spacer(Modifier.height(10.dp))

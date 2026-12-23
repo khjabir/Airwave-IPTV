@@ -1,0 +1,5 @@
+# Tells Android to compile the app's own screens ahead of time when it is installed, instead of
+# working them out the first few times each is opened. The libraries (Compose, Media3) bring their
+# own lists; this one covers Airwave's code. The build turns it into assets/dexopt/baseline.prof.
+HSPLcom/airwave/iptv/**->**(**)**
+Lcom/airwave/iptv/**;

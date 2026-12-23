@@ -48,6 +48,10 @@
 - **Your language and country first.** Home opens on one language, then one country, then the
   world. It starts as Malayalam and India; Settings changes both. Movies, music and entertainment
   lead every list.
+- **Three looks, chosen in Settings.** Glass, the default: see-through panels over soft light that
+  takes its colour from the channel you are on. Pure black: flat, for OLED screens and older TVs.
+  Backwater: the original teal evening. Screens, the highlight and the lists move smoothly, and
+  "Animations" turns that down to the essentials.
 - **Hide what you don't watch.** Whole categories in Settings, a single channel from the player.
   A channel that failed to play on your device is drawn faint for three days, or left out if you
   prefer.
@@ -213,6 +217,8 @@ language and country. In the browser, `?` lists every key.
 | Setting | What it does |
 |---|---|
 | Check for changes now | Asks iptv-org for the list again, without waiting for the next check |
+| Look | Glass, Pure black or Backwater. Each is tried on as you choose it |
+| Animations | On, or fewer: screens and the highlight then change at once. The device's own "remove animations" setting is respected either way |
 | Language on top, Country | What Home opens on. Either can be "None" |
 | Categories | Hides whole categories from every list, the Adult category included |
 | Hidden channels | Brings back channels you hid from the player's Options |
@@ -328,6 +334,30 @@ On Android TV, favourites are also written to the TV's own home-screen database 
 (`airwave://watch/<channel id>` opens one). Whether the row is shown is up to the TV: classic
 Android TV shows it, the newer Google TV home mostly ignores rows from apps.
 
+### Looks, movement and speed
+
+The looks are sets of colours and surfaces: `Tones` in `ui/Theme.kt`, and the `data-look` blocks at
+the top of `web/tv/app.css`. Every screen asks the theme for its colours, so a new look is one more
+set.
+
+The Glass look is built to cost the same as a flat one:
+
+- Nothing is blurred while you watch it. The panels are see-through over light that is already
+  soft, which looks like frosted glass without the per-frame blur that slows a TV down. The one
+  exception is in the browser, where the rows of Home pass under a frosted strip. TVs, two-core
+  devices and devices set to reduce transparency never get it, and any other device loses it by
+  itself if its frames come slowly the first few times Home scrolls.
+- The light behind the page is two gradients. It is redrawn only while it changes colour, and not
+  at all while the highlight is travelling.
+- What moves is a scale, a slide or a fade of something already drawn. The highlight is drawn
+  around a card that keeps its size, so nothing is laid out again when it arrives or leaves.
+- On a device Android calls low on memory, a first start wears Pure black with fewer animations.
+
+In the browser the same pass made the lists quicker than before in every look: rows far from view
+are no longer drawn, logos are fetched a row at a time instead of being watched one by one, long
+grids are stepped through by row and column instead of measuring every card, and scrolling to the
+highlight is a short glide of the scroll position instead of the browser's own smooth scrolling.
+
 ## Make it yours
 
 ### Add links, a YouTube button, or your own channels
@@ -373,7 +403,7 @@ To change these without rebuilding, host the file somewhere public and put its r
 | Where the list is downloaded from | the URLs at the top of `data/Repo.kt` |
 | How often it checks | `STALE_AFTER_MS` in `data/Repo.kt` |
 | App name | `app/src/main/res/values/strings.xml` |
-| Colours and type | `ui/Theme.kt` |
+| Colours and type, or a look of your own | `Tones` in `ui/Theme.kt`, and the `data-look` blocks at the top of `web/tv/app.css` |
 | Icon and TV banner | PNGs under `app/src/main/res/mipmap-*`, `drawable-*` |
 
 A fresh install opens for a Malayalam-speaking household, and every viewer can change that in
@@ -465,7 +495,7 @@ app/src/main/
       UserStore.kt               favourites, recently watched and everything chosen in Settings
       Updates.kt                 looks for a newer version and hands it to Android's installer
     ui/
-      Theme.kt                   colours, type, phone and TV sizes
+      Theme.kt                   the three looks, the light behind the page, how things move, sizes
       Components.kt              cards, buttons, remote and touch handling
       Glyphs.kt                  the player's own icons
       Logo.kt                    logo plates that adapt to each logo

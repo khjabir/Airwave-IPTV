@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import com.airwave.iptv.data.CatalogBuilder
 import android.app.Application
+import androidx.compose.ui.graphics.Color
+import com.airwave.iptv.ui.Motion
+import com.airwave.iptv.data.Look
 import org.robolectric.Shadows.shadowOf
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,6 +70,7 @@ import com.airwave.iptv.ui.Actions
 import com.airwave.iptv.ui.AirwaveTheme
 import com.airwave.iptv.ui.Palette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -312,6 +316,8 @@ class ScreenTest {
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals("Check for changes now", focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Look", focusedLabel())
+        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("Language on top", focusedLabel())
         shot("tv_settings_home")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -797,5 +803,99 @@ class ScreenTest {
         rule.onNodeWithText("Settings").performClick(); settle()
         rule.onNodeWithText("Language on top").performScrollTo().assertIsDisplayed()
         shot("split_settings")
+    }
+
+    // ----------------------------------------------------------------- looks
+
+    @Test @Config(qualifiers = TV)
+    fun `the look is chosen in Settings and changes the whole app at once`() {
+        assertEquals("a fresh install wears Glass", Look.Glass, UserStore.look.value)
+        main(remote = true)
+        shot("tv_look_glass")
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Look", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("the list opens on the look in use", "Glass", focusedLabel())
+        shot("tv_settings_look")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Pure black", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(Look.Black, UserStore.look.value)
+        assertEquals("the page is true black the moment it is chosen", Color.Black, Palette.Night)
+        assertEquals("and the list stays open, to try another", "Pure black", focusedLabel())
+        shot("tv_settings_look_black")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(Look.Backwater, UserStore.look.value)
+        assertEquals("the original colours are still there", Color(0xFF0A1C1F), Palette.Night)
+        key(KeyEvent.KEYCODE_BACK)
+        assertEquals("Back returns to Settings, on the same line", "Look", focusedLabel())
+        rule.onNodeWithText("Backwater").assertIsDisplayed()
+
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Animations", focusedLabel())
+        assertTrue(UserStore.motion.value && Motion.full)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertFalse("Animations switches off with one press", UserStore.motion.value || Motion.full)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        UserStore.reload(context)
+        assertEquals("both choices are remembered", Look.Backwater to false, UserStore.look.value to UserStore.motion.value)
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `every look on a television`() {
+        main(remote = true, favourites = firstRow.take(2).map { it.id })
+        for (look in Look.entries) {
+            rule.runOnUiThread { UserStore.setLook(look) }; settle()
+            shot("tv_look_${look.name.lowercase()}_home")
+        }
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun `every look on a phone`() {
+        main(remote = false, favourites = firstRow.take(2).map { it.id })
+        for (look in Look.entries) {
+            rule.runOnUiThread { UserStore.setLook(look) }; settle()
+            shot("phone_look_${look.name.lowercase()}_home")
+        }
+        rule.onNodeWithText("Browse").performClick(); settle()
+        for (look in Look.entries) {
+            rule.runOnUiThread { UserStore.setLook(look) }; settle()
+            shot("phone_look_${look.name.lowercase()}_browse")
+        }
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `the highlight is drawn around a card without moving anything`() {
+        main(remote = true)
+        val first = rule.onAllNodesWithContentDescription(firstRow[0].name).onFirst()
+        val second = rule.onAllNodesWithContentDescription(firstRow[1].name).onFirst()
+        val before = first.fetchSemanticsNode().boundsInRoot to second.fetchSemanticsNode().boundsInRoot
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(firstRow[1].name, focusedLabel())
+        val after = first.fetchSemanticsNode().boundsInRoot to second.fetchSemanticsNode().boundsInRoot
+        assertEquals("neither the card that lost the highlight nor the one that gained it changed size or place", before, after)
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `with fewer animations nothing is left half-way`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        UserStore.setMotion(false)
+        main(remote = true)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        rule.onNodeWithText("Categories").assertIsDisplayed()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        val landed = focusedLabel()
+        assertNotNull("the highlight crosses into the screen that just appeared", landed)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("and moves on from there", focusedLabel() != null && focusedLabel() != landed)
+        key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        assertTrue("back on Home, its rows are there at once", rule.onAllNodesWithContentDescription(firstRow[0].name).fetchSemanticsNodes().isNotEmpty())
+        UserStore.reload(context)
     }
 }

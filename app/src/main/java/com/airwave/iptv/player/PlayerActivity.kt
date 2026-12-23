@@ -1,5 +1,8 @@
 package com.airwave.iptv.player
 
+import com.airwave.iptv.R
+import com.airwave.iptv.ui.leaving
+import com.airwave.iptv.ui.arriveWith
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.content.Intent
@@ -40,6 +43,7 @@ class PlayerActivity : ComponentActivity() {
             finish()
             return
         }
+        arriveWith(R.anim.fade_in)
         // A player left floating in a small window gives way to the channel just picked.
         showing?.get()?.takeIf { it !== this }?.let { it.session?.stop(); it.finish() }
         showing = WeakReference(this)
@@ -118,6 +122,11 @@ class PlayerActivity : ComponentActivity() {
         }
         caster?.close()
         super.onDestroy()
+    }
+
+    override fun finish() {
+        super.finish()
+        leaving()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

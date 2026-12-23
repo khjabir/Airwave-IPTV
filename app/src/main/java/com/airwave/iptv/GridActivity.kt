@@ -1,5 +1,8 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.ui.leaving
+import com.airwave.iptv.ui.arriveWith
+import com.airwave.iptv.ui.backdrop
 import androidx.compose.ui.focus.focusRequester
 import com.airwave.iptv.ui.Type
 import com.airwave.iptv.ui.Txt
@@ -60,8 +63,14 @@ class GridActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(AndroidColor.TRANSPARENT), SystemBarStyle.dark(AndroidColor.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        arriveWith(R.anim.rise_in)
         val key = intent.getStringExtra(GROUP).orEmpty()
         setContent { AirwaveTheme { GridScreen(key, onBack = ::finish) } }
+    }
+
+    override fun finish() {
+        super.finish()
+        leaving()
     }
 
     /** Back always closes the list; without this the first press would only un-highlight the grid. */
@@ -87,7 +96,7 @@ fun GridScreen(key: String, onBack: () -> Unit) {
     val actions = remember(context) { appActions(context) }
     val catalog = state.catalog
 
-    Box(Modifier.fillMaxSize().background(Palette.Night).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Box(Modifier.fillMaxSize().backdrop().windowInsetsPadding(WindowInsets.safeDrawing)) {
         if (catalog == null) {
             Spinner(Modifier.align(Alignment.Center))
             return@Box

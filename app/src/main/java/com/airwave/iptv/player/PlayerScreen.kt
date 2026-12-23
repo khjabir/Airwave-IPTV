@@ -1,5 +1,11 @@
 package com.airwave.iptv.player
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.slideInHorizontally
+import com.airwave.iptv.ui.Motion
+import com.airwave.iptv.ui.surface
+import androidx.compose.ui.graphics.Shape
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -196,7 +202,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(session.bannerVisible && quiet && !session.locked, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomStart)) {
-            Box(Modifier.fillMaxWidth().background(Scrim).windowInsetsPadding(WindowInsets.displayCutout).padding(start = d.edge, end = d.edge, top = 70.dp, bottom = if (d.isTv) 34.dp else 22.dp)) {
+            Box(Modifier.fillMaxWidth().background(scrim()).windowInsetsPadding(WindowInsets.displayCutout).padding(start = d.edge, end = d.edge, top = 70.dp, bottom = if (d.isTv) 34.dp else 22.dp)) {
                 NowPlaying(session)
             }
         }
@@ -204,7 +210,12 @@ fun PlayerScreen(
         AnimatedVisibility(session.panelVisible, enter = fadeIn(), exit = fadeOut()) {
             Panel(session, favourite, toggleFavourite, onExit, onPip)
         }
-        AnimatedVisibility(session.menu != null, enter = fadeIn(), exit = fadeOut()) { OptionsMenu(session, onBackground, finder) }
+        // The options slide in from the side they sit on; leaving, they simply fade.
+        AnimatedVisibility(
+            session.menu != null,
+            enter = fadeIn(Motion.spec(Motion.BASE)) + slideInHorizontally(Motion.spec(Motion.BASE)) { it / 10 },
+            exit = fadeOut(Motion.spec(Motion.FAST)),
+        ) { OptionsMenu(session, onBackground, finder) }
 
         // Top centre, clear of fingers and of the spinner: the way out of a lock, what a swipe is doing, short notes.
         Column(
@@ -348,7 +359,7 @@ private fun Modifier.pictureGestures(
 @Composable
 private fun LevelBar(shown: LevelShown) {
     Row(
-        Modifier.clip(CircleShape).background(Glass).padding(horizontal = 18.dp, vertical = 10.dp),
+        Modifier.chip(CircleShape).clip(CircleShape).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(if (!shown.volume) Glyphs.Brightness else if (shown.value <= 0f) Glyphs.VolumeOff else Glyphs.VolumeUp, Palette.Cotton, size = 22.dp)
@@ -364,7 +375,7 @@ private fun LevelBar(shown: LevelShown) {
 @Composable
 private fun SwipeHint(direction: String, name: String, armed: Boolean, modifier: Modifier = Modifier) {
     Column(
-        modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(if (armed) Palette.Kasavu else Glass).padding(horizontal = 22.dp, vertical = 12.dp),
+        modifier.widthIn(max = 320.dp).then(if (armed) Modifier.background(Palette.Kasavu, RoundedCornerShape(18.dp)) else Modifier.chip(RoundedCornerShape(18.dp))).clip(RoundedCornerShape(18.dp)).padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Txt(if (armed) "$direction: let go to switch" else direction, style = Type.small, color = if (armed) Palette.Ink else Palette.Mist)
@@ -374,8 +385,11 @@ private fun SwipeHint(direction: String, name: String, armed: Boolean, modifier:
 
 // ----------------------------------------------------------------- overlays
 
-private val Scrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6061214)))
-private val Glass = Color(0xD90E2528)
+/** The shade the controls stand on, fading up into the picture. */
+private fun scrim() = Brush.verticalGradient(listOf(Color.Transparent, Palette.Scrim))
+
+/** A label or small panel over the picture. Dark enough to read on any programme; lit along the top in Glass. */
+private fun Modifier.chip(shape: Shape): Modifier = surface(shape, Palette.Chip)
 
 @Composable
 private fun NowPlaying(session: PlayerSession, modifier: Modifier = Modifier) {
@@ -403,7 +417,7 @@ private fun NowPlaying(session: PlayerSession, modifier: Modifier = Modifier) {
 @Composable
 private fun Paused(tv: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).clip(CircleShape).background(Glass), contentAlignment = Alignment.Center) { Icon(Glyphs.Pause, Palette.Cotton, size = 36.dp) }
+        Box(Modifier.size(72.dp).chip(CircleShape).clip(CircleShape), contentAlignment = Alignment.Center) { Icon(Glyphs.Pause, Palette.Cotton, size = 36.dp) }
         Spacer(Modifier.height(12.dp))
         Txt("Paused", style = Type.title)
         Txt(if (tv) "Play picks up live. OK shows the controls." else "Tap for the controls. Play picks up live.", color = Palette.Mist)
@@ -413,7 +427,7 @@ private fun Paused(tv: Boolean, modifier: Modifier = Modifier) {
 /** The number being typed on the remote, and the channel it points at. */
 @Composable
 private fun Typed(number: String, name: String?) {
-    Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Glass).padding(horizontal = 20.dp, vertical = 10.dp), horizontalAlignment = Alignment.End) {
+    Column(Modifier.chip(RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).padding(horizontal = 20.dp, vertical = 10.dp), horizontalAlignment = Alignment.End) {
         Txt(number, style = Type.display, color = Palette.Kasavu)
         Txt(name ?: "No channel with this number", color = if (name != null) Palette.Cotton else Palette.Mist, maxLines = 1)
     }
@@ -421,7 +435,7 @@ private fun Typed(number: String, name: String?) {
 
 @Composable
 private fun Note(text: String) {
-    Txt(text, style = Type.button, modifier = Modifier.clip(CircleShape).background(Glass).padding(horizontal = 18.dp, vertical = 9.dp), maxLines = 1)
+    Txt(text, style = Type.button, modifier = Modifier.chip(CircleShape).clip(CircleShape).padding(horizontal = 18.dp, vertical = 9.dp), maxLines = 1)
 }
 
 /** Channel details, the buttons, and the list being zapped through. */
@@ -457,7 +471,7 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
             Spacer(Modifier.weight(1f))
         }
         Column(
-            Modifier.fillMaxWidth().background(Scrim).windowInsetsPadding(WindowInsets.displayCutout)
+            Modifier.fillMaxWidth().background(scrim()).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(top = if (d.isTv) 90.dp else 26.dp, bottom = if (d.isTv) 27.dp else 12.dp),
         ) {
             Row(Modifier.padding(horizontal = d.edge).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -606,9 +620,11 @@ private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, fin
     }
     val startAt = items.indexOfFirst { it.selected || (it.page != null && it.page == session.menuFrom) }.coerceAtLeast(0)
 
+    val hair = Palette.Hairline
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(if (d.isTv) 400.dp else 330.dp).background(Color(0xF50E2528))
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(if (d.isTv) 400.dp else 330.dp).background(Palette.Sheet)
+                .drawBehind { drawLine(hair, Offset(0.5f, 0f), Offset(0.5f, size.height)) }
                 .pointerInput(Unit) { detectTapGestures { } } // taps on the sheet's own background are not taps on the picture
                 .windowInsetsPadding(WindowInsets.displayCutout).padding(vertical = if (d.isTv) 27.dp else 10.dp)
                 .verticalScroll(rememberScrollState()).focusGroup(),
@@ -661,7 +677,7 @@ private fun Failed(channel: Channel, canZap: Boolean, onRetry: () -> Unit, onNex
     val context = LocalContext.current
     val next = remember { FocusRequester() }
     Column(
-        modifier.widthIn(max = 500.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Deep).padding(horizontal = 28.dp, vertical = 24.dp),
+        modifier.widthIn(max = 500.dp).surface(RoundedCornerShape(16.dp), Palette.Sheet).padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Txt("${channel.name} isn't answering", style = Type.title, maxLines = 2)

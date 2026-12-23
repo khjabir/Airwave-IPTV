@@ -30,7 +30,8 @@ if (existsSync(at("licenses", "AnekLatin-OFL.txt"))) await copyFile(at("licenses
 await copyFile(at("app", "src", "main", "assets", "extra_channels.json"), join(out, "tv", "extra_channels.json"));
 
 await mkdir(join(out, "assets", "img"), { recursive: true });
-for (const name of await readdir(at("docs", "screenshots"))) await copyFile(at("docs", "screenshots", name), join(out, "assets", "img", name));
+// The website shows the WebP copies of the screenshots, a fifteenth of the size; the PNGs are for the README.
+for (const name of await readdir(at("docs", "screenshots"))) if (name.endsWith(".webp")) await copyFile(at("docs", "screenshots", name), join(out, "assets", "img", name));
 
 // The newest APK in the project folder, if there is one. Without it the site's download button
 // uses the latest GitHub release instead, so either way of publishing works.

@@ -1,6 +1,14 @@
 package com.airwave.iptv
 
 import android.app.Application
+import org.robolectric.Shadows.shadowOf
+import com.airwave.iptv.ui.lightOf
+import com.airwave.iptv.ui.LogoTones
+import com.airwave.iptv.data.Look
+import androidx.compose.ui.graphics.Color
+import android.graphics.Color as AndroidColor
+import android.graphics.Bitmap
+import android.app.ActivityManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -90,5 +98,52 @@ class UserStoreTest {
         UserStore.markFailed("z"); UserStore.forgetBroken()
         assertTrue(UserStore.broken.value.isEmpty())
         UserStore.setHideBroken(false)
+    }
+
+    @Test fun `a fresh install wears Glass and moves, and both choices are kept`() {
+        assertEquals(Look.Glass, UserStore.look.value)
+        assertTrue(UserStore.motion.value)
+        UserStore.setLook(Look.Black); UserStore.setMotion(false)
+        UserStore.reload(context)
+        assertEquals(Look.Black, UserStore.look.value)
+        assertFalse(UserStore.motion.value)
+    }
+
+    @Test fun `a device Android calls low on memory starts flat and still, until the viewer says otherwise`() {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        shadowOf(manager).setIsLowRamDevice(true)
+        UserStore.reload(context)
+        assertEquals("the look that costs least to draw", Look.Black, UserStore.look.value)
+        assertFalse(UserStore.motion.value)
+        UserStore.setLook(Look.Glass); UserStore.setMotion(true)
+        UserStore.reload(context)
+        assertEquals("but the choice is the viewer's", Look.Glass to true, UserStore.look.value to UserStore.motion.value)
+    }
+
+    @Test fun `a logo lends its own colour to the light, and a grey one lends none`() {
+        fun logo(paint: (Int, Int) -> Int): Bitmap {
+            val b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+            for (y in 0 until 48) for (x in 0 until 48) b.setPixel(x, y, paint(x, y))
+            return b
+        }
+        val clear = 0x00000000
+        // A red mark with a small blue corner, on nothing.
+        val red = logo { x, y -> if (x in 8..40 && y in 12..36) (if (x > 34 && y > 30) 0xFF1030D0.toInt() else 0xFFD81E28.toInt()) else clear }
+        val vivid = LogoTones.vividOf(red)
+        assertTrue("mostly red: ${Integer.toHexString(vivid)}", AndroidColor.red(vivid) > 180 && AndroidColor.blue(vivid) < 90)
+        // White lettering on nothing, and a grey photograph.
+        assertEquals(0, LogoTones.vividOf(logo { x, y -> if ((x + y) % 3 == 0) 0xFFFFFFFF.toInt() else clear }))
+        assertEquals(0, LogoTones.vividOf(logo { x, y -> AndroidColor.rgb(40 + x * 3, 40 + x * 3, 44 + x * 3) }))
+        // A grey logo with one coloured dot is still a grey logo.
+        assertEquals(0, LogoTones.vividOf(logo { x, y -> if (x == 2 && y == 2) 0xFFFF0000.toInt() else 0xFF808080.toInt() }))
+
+        LogoTones.remember("https://example.org/red.png", red)
+        fun named(logo: String?) = Channel("Red.in", "Red TV", logo, "IN", emptyList(), emptyList(), false, false, emptyList())
+        val channel = named("https://example.org/red.png")
+        val light = lightOf(channel)
+        assertTrue("the light is the logo's red, evened out", light.red > 0.7f && light.blue < 0.45f && light.green < 0.45f)
+        val unseen = named("https://example.org/not-loaded-yet.png")
+        assertTrue("a logo that has not arrived lends nothing yet", lightOf(unseen) == Color.Unspecified)
+        assertTrue("a channel without a logo lends the colour of its initials plate", lightOf(named(null)) != Color.Unspecified)
     }
 }

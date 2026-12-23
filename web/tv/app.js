@@ -17,6 +17,13 @@ const STALE_MS = 6 * 60 * 60_000;
 const KEY_CHECKED = "airwave.checked", KEY_FAV = "airwave.favourites", KEY_RECENT = "airwave.recents";
 const KEY_TASTE = "airwave.taste", KEY_FAILED = "airwave.failed", KEY_HIDE = "airwave.hideBroken";
 const KEY_HEALTH = "airwave.health";
+const KEY_LOOK = "airwave.look", KEY_MOTION = "airwave.motion"; // read in index.html too, before the first paint
+const LOOKS = {
+  glass: ["Glass", "Soft light behind see-through panels. The light takes its colour from the channel you are on."],
+  black: ["Pure black", "True black and flat. Easiest on an OLED screen, and the least work for an older TV."],
+  backwater: ["Backwater", "The original: a teal evening."],
+};
+const PAGE_COLOUR = { glass: "#06090d", black: "#000000", backwater: "#0a1c1f" };
 const BROKEN_FOR_MS = 3 * 24 * 60 * 60_000; // a channel that failed gets another chance after three days
 const HEALTH_FOR_MS = 3 * 24 * 60 * 60_000; // a nightly check older than this says nothing about today
 const nativeHls = document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
@@ -37,6 +44,7 @@ const state = {
   taste: { ...C.DEFAULT_TASTE }, failed: {}, hideBroken: false,
   health: { dead: new Set(), refused: new Set(), at: null }, // from the nightly check, when there is one
   adultOpen: false, settingsPage: null, arranging: false, moving: null,
+  look: "glass", motion: true,
 };
 let favSet = new Set();
 let installEvent = null;
@@ -214,6 +222,63 @@ function loadUser() {
   state.failed = {};
   for (const [id, at] of Object.entries(store.get(KEY_FAILED, {}) || {})) if (typeof at === "number" && at > cutoff) state.failed[id] = at;
   state.hideBroken = store.get(KEY_HIDE, false) === true;
+  const look = store.get(KEY_LOOK, null);
+  state.look = Object.hasOwn(LOOKS, look) ? look : "glass";
+  state.motion = store.get(KEY_MOTION, true) !== false;
+  dress();
+}
+
+// ------------------------------------------------------------ look, light
+
+const root = document.documentElement;
+const lights = [...document.querySelectorAll(".light")];
+let lit = -1, lightColour = null, lightTimer = 0;
+
+/** Puts the chosen look and the amount of movement on the page. */
+function dress() {
+  root.dataset.look = state.look;
+  if (state.motion) delete root.dataset.motion; else root.dataset.motion = "less";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PAGE_COLOUR[state.look]);
+  if (state.look === "glass" && lit < 0) light(null, true);
+}
+const moves = () => state.motion && !reducedMotion.matches;
+
+/**
+ * Glass: turns the light behind the page to a channel's colour, or back to its own with null.
+ * The colour is painted on the idle one of two sheets, which then fades in over the other. While
+ * the highlight is travelling, nothing is painted: the light follows once it rests.
+ */
+function light(colour, now = false) {
+  if (state.look !== "glass" || lights.length < 2) return;
+  clearTimeout(lightTimer);
+  const turn = () => {
+    if (colour === lightColour && lit >= 0) return;
+    lightColour = colour;
+    const next = lit === 0 ? 1 : 0;
+    if (colour) {
+      const [r, g, b] = colour;
+      lights[next].style.setProperty("--c1", `rgba(${r}, ${g}, ${b}, 0.5)`);
+      lights[next].style.setProperty("--c2", `rgba(${r}, ${g}, ${b}, 0.14)`);
+    } else {
+      lights[next].style.removeProperty("--c1"); lights[next].style.removeProperty("--c2");
+    }
+    lights[next].classList.add("on");
+    if (lit >= 0) lights[lit].classList.remove("on");
+    lit = next;
+  };
+  if (now) turn(); else lightTimer = setTimeout(turn, 140);
+}
+
+/** A channel's colour for the light: its plate's own hue, brought to an even strength. */
+function lightOf(c) {
+  const hex = tint(c.name), r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let hue = 0;
+  if (d) hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hue = (hue * 60 + 360) % 360;
+  const sat = Math.min(0.85, Math.max(0.55, max ? d / max : 0)), val = 0.82; // as on Android: no channel floods the page, none vanishes
+  const f = (n) => { const k = (n + hue / 60) % 6; return Math.round(255 * (val - val * sat * Math.max(0, Math.min(k, 4 - k, 1)))); };
+  return [f(5), f(3), f(1)];
 }
 const channelsOf = (ids) => ids.map((id) => state.catalog.channel(id)).filter(Boolean);
 
@@ -288,7 +353,7 @@ function toggleFavourite(c) {
   if (added) state.favourites.unshift(c.id); else state.favourites.splice(at, 1);
   favSet = new Set(state.favourites);
   store.set(KEY_FAV, state.favourites);
-  for (const el of document.querySelectorAll(".card")) if (el.channel && el.channel.id === c.id) el.classList.toggle("fav", added);
+  for (const el of document.querySelectorAll(".card")) if (el.channel && el.channel.id === c.id) { el.classList.toggle("fav", added); el.classList.toggle("just", added); }
   toast(added ? "Added to Favourites" : "Removed from Favourites");
   if (state.hideBroken && isBroken(c)) reorganize(); // a favourite is never hidden, so the lists change
   else keepingFocus(() => { renderUserRows(); renderFavourites(); if (state.listKey === "fav") renderList(true); });
@@ -347,25 +412,59 @@ function initialsOf(name) {
   return letters.toUpperCase();
 }
 
-/** The channel's logo on a light plate, or its initials when there is no logo or it fails to load. */
-function plate(c) {
+/**
+ * The channel's logo on a light plate, or its initials when there is no logo or it fails to load.
+ * With `later`, the logo is not fetched yet: whoever asked calls wake() when the card nears the view.
+ */
+function plate(c, later = false) {
   const el = h("span", { class: "plate" });
   const heart = h("span", { class: "heart" }, icon(ICON.heart));
   const initials = () => { el.classList.add("initials"); el.style.background = tint(c.name); el.replaceChildren(initialsOf(c.name), heart); };
   if (c.logo) {
-    const img = h("img", { alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+    const img = h("img", { alt: "", decoding: "async", referrerpolicy: "no-referrer" });
     img.onerror = initials;
-    img.src = c.logo;
+    if (later) img.dataset.src = c.logo; else { img.loading = "lazy"; img.src = c.logo; }
     el.append(img, heart);
   } else initials();
   return el;
 }
 
-function card(c) {
+function card(c, later = false) {
   const el = h("button", { class: ["card", favSet.has(c.id) && "fav", isBroken(c) && "faint"].filter(Boolean).join(" "), type: "button", title: c.name, data: { focus: "", id: c.id } },
-    plate(c), h("span", { class: "name", text: c.name }));
+    plate(c, later), h("span", { class: "name", text: c.name }));
   el.channel = c;
   return el;
+}
+
+// The browser's own lazy loading keeps watch on every logo it has not fetched yet, every frame.
+// On Home that is a thousand watches for logos mostly far out of sight. Rows are watched instead,
+// a few dozen of them, and a row fetches the logos near its visible stretch when it comes near.
+const rowWatcher = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { rowWatcher.unobserve(e.target); wake(e.target.querySelector(".track")); }
+}, { rootMargin: "60% 0px" }) : null;
+
+/** Fetches the logos of a row's cards that are in view or about to be, and keeps up as the row scrolls. */
+function wake(track) {
+  if (!track) return;
+  const pending = () => track.querySelectorAll("img[data-src]");
+  const load = () => {
+    const edge = track.scrollLeft + track.clientWidth * 2;
+    let left = 0;
+    for (const img of pending()) {
+      const el = img.closest(".card");
+      if (el && el.offsetLeft > edge) { left++; continue; }
+      img.src = img.dataset.src; delete img.dataset.src;
+    }
+    return left;
+  };
+  if (load() === 0) return;
+  let queued = false;
+  const onScroll = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; if (load() === 0) track.removeEventListener("scroll", onScroll); });
+  };
+  track.addEventListener("scroll", onScroll, { passive: true });
 }
 
 function moreCard(group) {
@@ -386,7 +485,12 @@ function row(group) {
       more ? h("a", { class: "faint", href: `#/list/${encodeURIComponent(group.key)}`, text: `See all ${list.length.toLocaleString("en")}` })
         : h("span", { class: "faint", text: String(list.length) })),
     track);
-  el.fill = () => { el.fill = null; track.append(...shown.map(card)); if (more) track.append(moreCard(group)); };
+  el.fill = () => {
+    el.fill = null;
+    track.append(...shown.map((c) => card(c, Boolean(rowWatcher))));
+    if (more) track.append(moreCard(group));
+    if (rowWatcher) rowWatcher.observe(el);
+  };
   return el;
 }
 
@@ -547,7 +651,14 @@ function focusSetting(key) {
 function openSettingsPage(page) { state.settingsPage = page; renderSettings(); screens.settings.scrollTop = 0; focusSetting(screens.settings.querySelector(".setting.on")?.dataset.key || ""); }
 function closeSettingsPage() { const from = state.settingsPage; state.settingsPage = null; renderSettings(); focusSetting(from); }
 
+function setLook(look) {
+  state.look = look; store.set(KEY_LOOK, look);
+  if (look !== "glass") { clearTimeout(lightTimer); lights.forEach((el) => el.classList.remove("on")); lit = -1; lightColour = null; }
+  dress();
+}
+
 const SETTINGS_PAGES = {
+  look: "Look",
   language: "Language on top of Home", country: "Country on Home", categories: "Categories", hidden: "Hidden channels",
 };
 
@@ -569,6 +680,9 @@ function renderSettingsPage(page) {
         focusSetting(`cat:${cat}`);
       }, !hidden);
     });
+  } else if (page === "look") {
+    // Stays on the page: each look is tried on as it is chosen.
+    rows = Object.entries(LOOKS).map(([key, [title, about]]) => setting(key, title, about, () => { setLook(key); renderSettings(); focusSetting(key); }, state.look === key));
   } else if (page === "hidden") {
     const names = new Map(state.all.map((x) => [x.id, x.name]));
     rows = taste.hiddenChannels.map((id) => [id, names.get(id) || id]).sort((a, b) => a[1].localeCompare(b[1]))
@@ -603,6 +717,13 @@ function renderSettings() {
     h("div", { class: "line" },
       h("button", { class: "pill", type: "button", data: { focus: "", act: "refresh" } }, icon(ICON.refresh), state.refreshing ? "Checking" : "Check for changes now"),
       state.refreshing && h("span", { class: "spinner small" })),
+
+    h("h2", { text: "Look" }),
+    p("How Airwave is dressed and how it moves, on this device."),
+    setting("look", "Look", LOOKS[state.look][0], () => openSettingsPage("look")),
+    setting("motion", "Animations", reducedMotion.matches ? "Fewer, as this device asks" : state.motion ? "On" : "Fewer. Screens and the highlight change at once.", () => {
+      state.motion = !state.motion; store.set(KEY_MOTION, state.motion); dress(); renderSettings(); focusSetting("motion");
+    }, state.motion && !reducedMotion.matches),
 
     h("h2", { text: "Your Home" }),
     p("Home opens on one language, then one country, then the rest of the world."),
@@ -731,8 +852,10 @@ function show(name) {
   if (name !== "list") { state.tab = name; for (const tab of rail.querySelectorAll(".tab")) tab.classList.toggle("active", tab.dataset.tab === name); }
   if (current === target) return;
   if (current === screens.favourites && state.arranging) { state.arranging = false; state.moving = null; renderFavourites(); }
+  const arriving = current !== null && moves();
   current = target;
-  for (const el of Object.values(screens)) el.toggleAttribute("inert", el !== target);
+  for (const el of Object.values(screens)) { el.toggleAttribute("inert", el !== target); el.classList.remove("arrive"); }
+  if (arriving) { void target.offsetWidth; target.classList.add("arrive"); } // rises into place; the first screen of a visit just appears
   if (name === "home") renderSpot();
   if (state.keys && !rail.contains(document.activeElement)) focusDefault();
 }
@@ -849,9 +972,58 @@ function focusDefault() {
   focus(entryOf(current) || activeTab());
 }
 
+// The browser's own smooth scrolling sets up an animation for every scroll and tears it down after,
+// each time working through the whole page's layers. A short glide of our own only moves the scroll
+// position, which costs next to nothing per frame.
+const gliding = new WeakMap();
+
+// The one costly ornament is the frosted strip the rows of Home pass under. Devices known to be
+// modest never get it (see index.html). Any other device is watched the first few times Home
+// scrolls: if its frames come slowly, the strip goes plain, and stays plain on later visits.
+const KEY_LITE = "airwave.lite";
+const pace = { frames: [], decided: false };
+window.airwave.pace = pace; window.airwave.watchPace = (delta) => watchPace(delta);
+function watchPace(delta) {
+  if (pace.decided || state.look !== "glass" || root.classList.contains("lite")) return;
+  pace.frames.push(delta);
+  if (pace.frames.length < 24) return; // a slow device gives few frames per scroll: don't keep it waiting for a verdict
+  pace.decided = true;
+  pace.middle = pace.frames.sort((a, b) => a - b)[12];
+  if (pace.middle > 30) { root.classList.add("lite"); store.set(KEY_LITE, true); }
+}
+
+function glide(el, prop, to, instant) {
+  to = Math.max(0, Math.round(to));
+  const running = gliding.get(el);
+  if (running && running[prop]) { cancelAnimationFrame(running[prop].frame); running[prop] = null; }
+  const from = el[prop];
+  if (instant || !moves() || Math.abs(to - from) < 2) { el[prop] = to; return; }
+  const run = { frame: 0 }, started = performance.now(), length = 170;
+  const watched = el === screens.home && prop === "scrollTop";
+  let last = 0;
+  const step = (now) => {
+    const t = Math.min(1, (now - started) / length), eased = 1 - (1 - t) ** 3;
+    el[prop] = from + (to - from) * eased;
+    if (watched && last) watchPace(now - last);
+    last = now;
+    if (t < 1) run.frame = requestAnimationFrame(step); else (gliding.get(el) || {})[prop] = null;
+  };
+  gliding.set(el, { ...(running || {}), [prop]: run });
+  run.frame = requestAnimationFrame(step);
+}
+/** A finger or a wheel takes over from a glide at once. */
+for (const type of ["wheel", "touchstart", "pointerdown"]) {
+  addEventListener(type, (e) => {
+    for (let el = e.target instanceof Element ? e.target : null; el; el = el.parentElement) {
+      const running = gliding.get(el);
+      if (!running) continue;
+      for (const prop of ["scrollLeft", "scrollTop"]) if (running[prop]) { cancelAnimationFrame(running[prop].frame); running[prop] = null; }
+    }
+  }, { passive: true, capture: true });
+}
+
 /** Scrolls so the highlighted item sits comfortably in view: rows keep their place under the header. */
 function reveal(el, instant) {
-  const behavior = instant || reducedMotion.matches ? "auto" : "smooth";
   const track = el.closest(".track");
   if (track) {
     const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
@@ -859,19 +1031,24 @@ function reveal(el, instant) {
     let to = track.scrollLeft;
     if (left - pad - margin < to) to = Math.max(0, left - pad - margin);
     else if (right + margin > to + track.clientWidth) to = right + margin - track.clientWidth;
-    if (to !== track.scrollLeft) track.scrollTo({ left: to, behavior });
+    if (to !== track.scrollLeft) glide(track, "scrollLeft", to, instant);
   }
   const screen = el.closest(".screen");
   if (!screen) return;
   const rowEl = el.closest(".row");
   if (rowEl && screen === screens.home && wide.matches) {
-    screen.scrollTo({ top: Math.max(0, rowEl.offsetTop - spot.offsetHeight), behavior });
+    glide(screen, "scrollTop", rowEl.offsetTop - spot.offsetHeight, instant);
     return;
   }
   const r = (rowEl || el).getBoundingClientRect(), s = screen.getBoundingClientRect();
   const above = s.height * 0.24, below = s.height * 0.16;
-  if (r.top < s.top + above) screen.scrollBy({ top: r.top - s.top - above, behavior });
-  else if (r.bottom > s.bottom - below) screen.scrollBy({ top: r.bottom - s.bottom + below, behavior });
+  // Measured from where a glide in progress is heading, not from where it has got to.
+  const heading = gliding.get(screen)?.scrollTop ? screen._to ?? screen.scrollTop : screen.scrollTop;
+  const drift = heading - screen.scrollTop;
+  let to = null;
+  if (r.top - drift < s.top + above) to = heading + (r.top - drift) - s.top - above;
+  else if (r.bottom - drift > s.bottom - below) to = heading + (r.bottom - drift) - s.bottom + below;
+  if (to !== null) { screen._to = Math.max(0, Math.min(to, screen.scrollHeight - screen.clientHeight)); glide(screen, "scrollTop", screen._to, instant); }
 }
 
 /** Lower is a better place to land when moving `dir` from rectangle a; Infinity is not that way at all. */
@@ -908,6 +1085,35 @@ function move(dir, repeat) {
     const next = rows[rows.indexOf(rowEl) + (dir === "down" ? 1 : -1)];
     if (next) { const t = next.querySelector(".track"); return focus(remembered(t) || firstIn(t), repeat); }
     if (dir === "down") return;
+  }
+
+  // In a grid the neighbours are known without measuring the whole page: the cards beside this one,
+  // and the card nearest above or below in the next line. Only leaving the grid falls through.
+  const inGrid = cur.parentElement && cur.parentElement.classList.contains("grid") ? cur.parentElement : null;
+  if (inGrid) {
+    const step = dir === "left" || dir === "up" ? "previousElementSibling" : "nextElementSibling";
+    const top = cur.offsetTop;
+    if (dir === "left" || dir === "right") {
+      let next = cur[step];
+      while (next && !next.matches("[data-focus]")) next = next[step];
+      if (next && next.offsetTop === top) return focus(next, repeat);
+      if (dir === "right") return; // the end of the line
+    } else {
+      const find = () => {
+        let line = null, best = null, gap = Infinity;
+        for (let el = cur[step]; el; el = el[step]) {
+          if (!el.matches("[data-focus]") || el.offsetTop === top) continue;
+          if (line === null) line = el.offsetTop;
+          if (el.offsetTop !== line) break;
+          const d = Math.abs(el.offsetLeft - cur.offsetLeft);
+          if (d < gap) { gap = d; best = el; }
+        }
+        return best;
+      };
+      let best = find();
+      if (!best && dir === "down" && inGrid.grow && inGrid.grow()) best = find(); // more of a long list
+      if (best) return focus(best, repeat);
+    }
   }
 
   // Stacked bands, such as the player's buttons above its channel list: up and down go from band
@@ -955,6 +1161,7 @@ document.addEventListener("focusin", (e) => {
   const screen = el.closest(".screen"); if (screen) screen._last = el;
   const group = el.closest("[data-group]"); if (group) group._last = el;
   if (el.channel && screen === screens.home) renderSpot(el.channel);
+  if (el.channel && screen) light(lightOf(el.channel));
   // On the side menu the screen follows the highlight, as on a TV.
   if (state.keys && el.dataset.tab && el.dataset.tab !== state.tab && !player.isOpen) go(tabHash(el.dataset.tab), { replace: true });
 });
@@ -1121,6 +1328,7 @@ window.addEventListener("pointerdown", (e) => {
 content.addEventListener("mouseover", (e) => {
   const el = e.target instanceof Element && e.target.closest(".card");
   if (el && el.channel && !state.keys && current === screens.home) renderSpot(el.channel);
+  if (el && el.channel && !state.keys) light(lightOf(el.channel));
 });
 
 appEl.addEventListener("contextmenu", (e) => {

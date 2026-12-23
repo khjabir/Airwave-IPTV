@@ -1,5 +1,6 @@
 package com.airwave.iptv.ui
 
+import com.airwave.iptv.data.Look
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
 import com.airwave.iptv.data.Updates
@@ -52,6 +53,7 @@ private enum class Page(val title: String) {
     Categories("Categories"),
     HiddenChannels("Hidden channels"),
     Leaving("When you leave the player"),
+    Appearance("Look"),
 }
 
 private class Choice(val key: String, val title: String, val value: String? = null, val selected: Boolean = false, val onClick: () -> Unit)
@@ -73,6 +75,8 @@ fun SettingsScreen(state: RepoState, actions: Actions) {
     val hideBroken by UserStore.hideBroken.collectAsStateWithLifecycle()
     val recents by UserStore.recents.collectAsStateWithLifecycle()
     val leave by UserStore.leave.collectAsStateWithLifecycle()
+    val look by UserStore.look.collectAsStateWithLifecycle()
+    val motion by UserStore.motion.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val installed = remember { Updates.installed(context) }
     val newer by Updates.available.collectAsStateWithLifecycle()
@@ -111,8 +115,12 @@ fun SettingsScreen(state: RepoState, actions: Actions) {
                 Choice(id, name, "Press to show it again") { UserStore.setChannelHidden(id, false) }
             }
             Page.Leaving -> Leave.entries.map { Choice(it.name, it.title, it.detail, leave == it) { UserStore.setLeave(it); page = null } }
+            // Stays on the page: each look is tried on as it is chosen.
+            Page.Appearance -> Look.entries.map { Choice(it.name, it.title, it.detail, look == it) { UserStore.setLook(it) } }
         }
-        ChoicePage(current.title, choices, onBack = { page = null }, empty = "Nothing is hidden. To hide a channel, open Options while watching it.")
+        Arriving(current, Modifier.fillMaxSize(), always = true) {
+            ChoicePage(current.title, choices, onBack = { page = null }, empty = "Nothing is hidden. To hide a channel, open Options while watching it.")
+        }
         return
     }
 
@@ -146,6 +154,10 @@ fun SettingsScreen(state: RepoState, actions: Actions) {
                     Spinner(size = 22.dp)
                 }
             }
+        }
+        Section("Look", "How the app is dressed and how it moves, on this device.") {
+            ListRow("Look", { open(Page.Appearance) }, line(Page.Appearance), value = look.title)
+            ListRow("Animations", { UserStore.setMotion(!motion) }, value = if (motion) "On" else "Fewer. Screens and the highlight change at once.")
         }
         Section("Your Home", "Home opens on one language, then one country, then the rest of the world.") {
             ListRow("Language on top", { open(Page.Language) }, line(Page.Language), value = taste.language ?: "None")
