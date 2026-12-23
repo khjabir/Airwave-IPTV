@@ -42,10 +42,62 @@ test("backup streams follow the list's own choice and stay with the same feed", 
   assert.equal(named("BBC News").streams[0].ref, "https://player.example.org/");
 });
 
-test("adult channels are left out and unmatched streams are kept", () => {
-  assert.ok(!channels.some((c) => c.name === "Night Owl"));
-  assert.equal(named("Village Cable").streams.length, 2);
-  assert.equal(named("Village Cable").id, "t:village cable");
+test("nothing in the downloads is left out", () => {
+  const village = named("Village Cable"); // a stream no channel claims
+  assert.equal(village.streams.length, 2); assert.equal(village.id, "t:village cable");
+  const only = named("Only In Streams"); // a channel the playlist skips but the stream file carries
+  assert.equal(only.id, "OnlyStreams.az@SD"); assert.equal(only.country, "AZ"); assert.equal(only.streams.length, 2);
+  assert.ok(named("Night Owl").adult);
+});
+
+test("adult channels sit apart in their own category", () => {
+  const night = named("Night Owl");
+  const catalog = C.organize(channels, 0);
+  assert.deepEqual(catalog.adult, [night]);
+  assert.ok(!catalog.channels.some((c) => c.adult), "not in the main list, so not in All channels or search");
+  assert.equal(C.search(catalog, "night").length, 0);
+  assert.ok(![...catalog.home, ...catalog.languages, ...catalog.countries].some((g) => g.channels.some((c) => c.adult)));
+  const last = catalog.categories.at(-1);
+  assert.equal(last.key, C.ADULT_KEY); assert.equal(last.title, "Adult (18+)"); assert.ok(last.adult);
+  assert.deepEqual(last.channels.map((c) => c.name), ["Night Owl"]);
+  assert.ok(!catalog.categories.slice(0, -1).some((g) => g.adult || g.channels.some((c) => c.adult)));
+  assert.ok(catalog.channel(night.id), "still found by id, for a link straight to it");
+
+  const marked = C.organize(C.applyExtras(channels, C.parseExtras({ adult: ["9XM.in", " "] })), 0);
+  assert.deepEqual(marked.adult.map((c) => c.name), ["9XM", "Night Owl"]);
+  assert.ok(!marked.group("cat:Music").channels.some((c) => c.name === "9XM"));
+
+  const hidden = C.organize(channels, 0, { ...C.DEFAULT_TASTE, hiddenCategories: [C.ADULT] });
+  assert.ok(!hidden.adult.length && !hidden.categories.some((g) => g.adult));
+});
+
+test("home follows the chosen language and country", () => {
+  const hindi = C.organize(channels, 0, { ...C.DEFAULT_TASTE, language: "Hindi" });
+  assert.equal(hindi.home[0].title, "Hindi"); assert.equal(hindi.home[0].key, "home:lang");
+  assert.deepEqual(hindi.home[0].channels.map((c) => c.name), ["9XM"]);
+  assert.equal(hindi.home[1].title, "Hindi news");
+  assert.equal(hindi.languages[0].title, "Hindi");
+  assert.equal(hindi.group("cat:News").channels[0].name, "Aaj Tak");
+
+  const britain = C.organize(channels, 0, { ...C.DEFAULT_TASTE, language: null, country: "GB" });
+  assert.equal(britain.home[0].section, "from United Kingdom");
+  assert.equal(britain.countries[0].title, "United Kingdom");
+  assert.ok(britain.home.filter((r) => r.section === C.SECTION_WORLD).some((r) => r.channels.some((c) => c.country === "IN")));
+
+  const nowhere = C.organize(channels, 0, { ...C.DEFAULT_TASTE, language: null, country: null });
+  assert.ok(nowhere.home.every((r) => r.section === null) && nowhere.home[0].key.startsWith("home:cat:"));
+  assert.equal(new Set(nowhere.home.flatMap((r) => r.channels)).size, nowhere.channels.length);
+});
+
+test("hidden channels and categories are left out everywhere", () => {
+  const asianet = named("Asianet Movies");
+  const catalog = C.organize(channels, 0, { ...C.DEFAULT_TASTE, hiddenChannels: [asianet.id], hiddenCategories: ["News", C.NO_CATEGORY] });
+  assert.ok(!catalog.channels.includes(asianet)); assert.equal(catalog.channel(asianet.id), null);
+  assert.equal(catalog.group("cat:News"), null);
+  assert.ok(!catalog.home.some((r) => /news/i.test(r.title)));
+  assert.ok(!catalog.channels.some((c) => c.name === "Aaj Tak" || c.name === "Village Cable"));
+  assert.ok(C.organize(channels, 0, { ...C.DEFAULT_TASTE, hiddenCategories: ["General"] }).channels.some((c) => c.name === "Sun TV"));
+  assert.deepEqual(C.categoriesIn(channels), ["Movies", "Music", "Entertainment", "Classic", "News", "General"]);
 });
 
 test("home opens on Malayalam entertainment, then India, then the world", () => {
@@ -53,7 +105,7 @@ test("home opens on Malayalam entertainment, then India, then the world", () => 
   assert.equal(home[0].title, "Malayalam");
   assert.deepEqual(home[0].channels.map((c) => c.name), ["Asianet Movies", "Mazhavil Manorama HD", "Raj Musix Malayalam"]);
   assert.equal(home[1].title, "Malayalam news");
-  const india = home.findIndex((r) => r.section === C.SECTION_INDIA), world = home.findIndex((r) => r.section === C.SECTION_WORLD);
+  const india = home.findIndex((r) => r.section === "from India"), world = home.findIndex((r) => r.section === C.SECTION_WORLD);
   assert.ok(india >= 1 && india < world);
   assert.ok(!home.filter((r) => r.section === C.SECTION_WORLD).flatMap((r) => r.channels).some((c) => c.country === "IN"));
 });
@@ -65,7 +117,7 @@ test("browse lists everything with India first, and search ranks sensibly", () =
   assert.deepEqual(catalog.group("cat:News").channels.map((c) => c.name), ["Manorama News", "Aaj Tak", "BBC News", "TV5Monde Info"]);
   assert.equal(C.search(catalog, "asia")[0].name, "Asianet Movies");
   assert.equal(C.search(catalog, "   ").length, 0);
-  assert.equal(catalog.group("all").channels.length, channels.length);
+  assert.equal(catalog.group("all").channels.length + catalog.adult.length, channels.length);
 });
 
 test("extras add links and a YouTube button, hide channels and add new ones", () => {
@@ -102,7 +154,7 @@ test("links are ordered sharpest first with dead ones last", () => {
   assert.deepEqual(C.order(links, [C.DEAD, 396, C.UNKNOWN, 1080, C.SLOW, 1080]).map((s) => s.url), ["hd", "hd2", "plain", "sd", "slow", "dead"]);
 });
 
-test("a web page is only offered links a browser may play", () => {
+test("a web page is only offered links a browser may play, and nothing is dropped", () => {
   const ch = (id, urls, youtube = null) => ({ id, name: id, key: id, streams: urls.map((url) => ({ url, ua: null, ref: null })), youtube });
   const all = [
     ch("secure", ["https://a.example/live.m3u8"]),
@@ -112,12 +164,13 @@ test("a web page is only offered links a browser may play", () => {
     ch("plain-with-youtube", ["http://a.example/live.m3u8"], "https://www.youtube.com/channel/x/live"),
   ];
   const web = C.forBrowser(all);
-  assert.deepEqual(web.map((c) => c.id), ["secure", "mixed", "plain-with-youtube"]);
+  assert.deepEqual(web.map((c) => c.id), all.map((c) => c.id), "every channel is still listed");
+  assert.deepEqual(web.map((c) => c.web !== false), [true, true, false, false, true]);
   assert.deepEqual(web[1].streams.map((s) => s.url), ["https://b.example/live.m3u8?token=1"]);
-  assert.equal(web[2].streams.length, 0); // nothing to play here, but the YouTube button still helps
-  assert.equal(all[1].streams.length, 2); // the full list is left untouched for the count shown in Settings
-  // served from a plain-http address (a local preview), only DASH is left out
-  assert.deepEqual(C.forBrowser(all, false).map((c) => c.id), ["secure", "mixed", "plain", "plain-with-youtube"]);
+  assert.equal(web[2].streams.length, 0);
+  assert.equal(all[1].streams.length, 2); // the full list is left untouched
+  // served from a plain-http address (a local preview), only DASH cannot play
+  assert.deepEqual(C.forBrowser(all, false).map((c) => c.web !== false), [true, true, true, false, true]);
 });
 
 test("the link checker's scores put the sharpest picture first and dead links last", () => {

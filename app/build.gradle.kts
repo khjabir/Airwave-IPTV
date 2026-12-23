@@ -13,8 +13,14 @@ val signing = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+// Casting uses Google's Cast library. It is not open source, needs Google Play services on the
+// phone, and reports its own usage to Google while casting is in use. To build the app without it
+// (and without the "Cast to a TV" menu entry):  ./gradlew assembleRelease -Pairwave.cast=false
+val withCast = (providers.gradleProperty("airwave.cast").orNull ?: "true").toBoolean()
+
 android {
     namespace = "com.airwave.iptv"
+    sourceSets["main"].kotlin.srcDir(if (withCast) "src/cast/java" else "src/nocast/java")
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -23,8 +29,8 @@ android {
         applicationId = "com.airwave.iptv"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
     buildFeatures { compose = true }
 
@@ -78,6 +84,11 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
     implementation("androidx.media3:media3-exoplayer-dash:1.11.2")
     implementation("androidx.media3:media3-ui:1.11.2")
+    implementation("androidx.media3:media3-session:1.11.2")
+    implementation("androidx.tvprovider:tvprovider:1.1.0")
+    // Casting to a Chromecast or a TV with Chromecast built in. This is the one part of the app that
+    // talks to Google Play services; nothing in it runs until "Cast to a TV" is opened.
+    if (withCast) implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("io.coil-kt.coil3:coil-svg:3.7.0")

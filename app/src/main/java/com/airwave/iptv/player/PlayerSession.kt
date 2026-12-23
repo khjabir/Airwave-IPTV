@@ -1,6 +1,8 @@
 package com.airwave.iptv.player
 
+import android.app.PendingIntent
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.annotation.OptIn
@@ -11,7 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -28,6 +32,10 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.airwave.iptv.data.Channel
 import com.airwave.iptv.data.LinkProbe
 import com.airwave.iptv.data.Stream
@@ -50,7 +58,29 @@ enum class Aspect(val title: String, val detail: String) {
 }
 
 /** The pages of the options menu. */
-enum class Menu { Main, Picture, Quality, Audio, Subtitles, Sleep }
+enum class Menu { Main, Picture, Quality, Audio, Subtitles, Sleep, Cast }
+
+/** What another screen reports back while a channel plays there. */
+enum class RemoteState { Loading, Playing, Paused, Failed, Gone }
+
+/** Somewhere else a channel can play instead of on this device: a TV reached by casting. */
+interface RemoteScreen {
+    val name: String
+    /** Plays one link there. [onState] is called on the main thread as things change. */
+    fun play(channel: Channel, stream: Stream, mime: String?, onState: (RemoteState) -> Unit)
+    fun setPaused(paused: Boolean)
+    fun setMuted(muted: Boolean)
+    /** Stops what is playing there. The connection is the owner's to close. */
+    fun stop()
+}
+
+/** Looks for other screens on the home network. */
+interface ScreenFinder {
+    /** What has been found so far. Read from the screen, so it must be snapshot state. */
+    val screens: List<RemoteScreen>
+    /** Looks while the list is open; stops when it closes. */
+    fun look(on: Boolean)
+}
 
 /** One language a stream offers, for sound or for subtitles. */
 class TrackChoice(val label: String, internal val group: Tracks.Group)
@@ -65,15 +95,34 @@ class TrackChoice(val label: String, internal val group: Tracks.Group)
 @Stable
 class PlayerSession(
     private val context: Context,
-    val queue: List<Channel>,
+    queue: List<Channel>,
     startIndex: Int,
     /** Decides which of a channel's links to try first. Sharpest working link by default. */
     private val ranker: suspend (Channel) -> List<Stream> = { LinkProbe.rank(it) },
 ) {
 
+    /** The channels Up and Down step through. A channel hidden while watching leaves it. */
+    var queue by mutableStateOf(queue)
+        private set
     var index by mutableIntStateOf(startIndex.coerceIn(0, queue.size - 1))
         private set
     val channel: Channel get() = queue[index]
+
+    /** What a lock screen, a headset, the small window and the notification see and steer. */
+    var mediaSession: MediaSession? = null
+        private set
+    /** Opens the player again from the notification. Set before [start]. */
+    var sessionActivity: PendingIntent? = null
+    /** Sound carries on while the app is out of sight; the picture is not decoded meanwhile. */
+    var background by mutableStateOf(false)
+        private set
+    /** The other screen the channel is playing on, when it is not this one. */
+    var remote by mutableStateOf<RemoteScreen?>(null)
+        private set
+    /** Called when playback is ended from outside the screen, such as Stop on a headset. */
+    var onStopRequested: (() -> Unit)? = null
+    /** Called when the other screen went away by itself: switched off, or taken over by someone else. */
+    var onRemoteGone: (() -> Unit)? = null
 
     var status by mutableStateOf(Status.Loading)
         private set
@@ -156,6 +205,7 @@ class PlayerSession(
     private var forcedHls = false
     private var playedOnce = false
     private var retriedAfterPlaying = false
+    private var remotePlayed = false
     private val defaultUserAgent = Util.getUserAgent(context, "AirwaveIPTV")
 
     private val listener = object : Player.Listener {
@@ -166,7 +216,8 @@ class PlayerSession(
                     status = Status.Playing
                     if (!playedOnce) {
                         playedOnce = true
-                        UserStore.addRecent(channel.id)
+                        UserStore.markWorking(channel.id)
+                        if (!channel.adult) UserStore.addRecent(channel.id) // adult channels leave no trace on Home
                     }
                 }
                 Player.STATE_BUFFERING -> if (status != Status.Failed) status = Status.Loading
@@ -187,27 +238,131 @@ class PlayerSession(
     // ------------------------------------------------------------ lifecycle
 
     fun start() {
-        if (player != null) return
-        player = ExoPlayer.Builder(context).build().apply {
+        if (player != null || remote != null) return
+        val exo = ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             setHandleAudioBecomingNoisy(true)
+            setWakeMode(C.WAKE_MODE_NETWORK) // with the screen off, the stream must keep arriving
             playWhenReady = true
             volume = if (muted) 0f else 1f
             addListener(listener)
         }
+        player = exo
+        background = false
+        // Without a session the picture still plays; only the outside controls would be missing.
+        mediaSession = runCatching {
+            MediaSession.Builder(context, Steered(exo)).setId("airwave-${sessions++}").setCallback(fromOutside)
+                .apply { sessionActivity?.let(::setSessionActivity) }.build()
+        }.getOrNull()
         load(0)
     }
 
     fun stop() {
         loadJob?.cancel()
         watchdog?.cancel()
+        mediaSession?.release()
+        mediaSession = null
         player?.run { removeListener(listener); release() }
         player = null
+        background = false
     }
 
     fun close() {
+        remote?.stop()
+        remote = null
         stop()
         scope.cancel()
+    }
+
+    /**
+     * Out of sight with the sound still wanted (true), or back on screen (false). In the background
+     * the picture is switched off, which saves battery and, where sound comes separately, data.
+     */
+    fun toBackground(on: Boolean) {
+        val p = player ?: return
+        if (background == on) return
+        background = on
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, on).build()
+    }
+
+    /** Sends playback to another screen, or brings it back to this device with null. */
+    fun playOn(screen: RemoteScreen?) {
+        if (screen === remote) return
+        remote?.stop()
+        if (screen != null) {
+            stop() // one sound at a time: this device goes quiet
+            remote = screen
+            remotePlayed = false
+            screen.setMuted(muted)
+            load(0)
+        } else {
+            remote = null
+            loadJob?.cancel(); watchdog?.cancel()
+            start()
+        }
+        activity++
+    }
+
+    /** What the other screen says about the link it was given. */
+    private fun onRemote(screen: RemoteScreen, state: RemoteState) {
+        if (screen !== remote) return
+        when (state) {
+            RemoteState.Playing -> {
+                watchdog?.cancel(); status = Status.Playing; paused = false
+                if (!playedOnce && !channel.adult) UserStore.addRecent(channel.id)
+                playedOnce = true
+                remotePlayed = true
+            }
+            RemoteState.Paused -> { watchdog?.cancel(); status = Status.Playing; paused = true }
+            RemoteState.Loading -> if (status != Status.Failed) status = Status.Loading
+            RemoteState.Failed -> onFailure(null)
+            RemoteState.Gone -> {
+                remote = null
+                loadJob?.cancel(); watchdog?.cancel()
+                if (remotePlayed) {
+                    onRemoteGone?.invoke() // it was switched off or taken over: don't start blaring here
+                } else {
+                    say("Couldn't reach ${screen.name}")
+                    start()
+                }
+            }
+        }
+    }
+
+    /**
+     * The player as the outside world steers it. Live TV has one item and nothing to seek, so
+     * Next and Previous are offered as channel changes, and Play jumps back to "now".
+     */
+    private inner class Steered(player: ExoPlayer) : ForwardingSimpleBasePlayer(player) {
+        override fun getState(): State {
+            val state = super.getState()
+            if (queue.size < 2) return state
+            val commands = state.availableCommands.buildUpon().addAll(
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            ).build()
+            return state.buildUpon().setAvailableCommands(commands).build()
+        }
+
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+            if (playWhenReady) this@PlayerSession.play() else this@PlayerSession.pause()
+            return Futures.immediateVoidFuture()
+        }
+
+        override fun handleStop(): ListenableFuture<*> {
+            onStopRequested?.invoke()
+            return Futures.immediateVoidFuture()
+        }
+    }
+
+    /** Next and Previous are answered here, before the player can decide a single live item has neither. */
+    private val fromOutside = object : MediaSession.Callback {
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int =
+            when (playerCommand) {
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> { zap(1); SessionResult.RESULT_INFO_SKIPPED }
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> { zap(-1); SessionResult.RESULT_INFO_SKIPPED }
+                else -> SessionResult.RESULT_SUCCESS
+            }
     }
 
     // -------------------------------------------------------------- actions
@@ -233,9 +388,10 @@ class PlayerSession(
     fun hideBanner() { bannerVisible = false }
     fun touch() { activity++ }
 
-    fun pause() { player?.pause(); activity++ }
+    fun pause() { remote?.setPaused(true); player?.pause(); activity++ }
 
     fun play() {
+        remote?.let { it.setPaused(false); activity++; return }
         val p = player ?: return
         activity++
         if (p.playWhenReady) return
@@ -249,6 +405,7 @@ class PlayerSession(
     fun toggleMute() {
         muted = !muted
         player?.volume = if (muted) 0f else 1f
+        remote?.setMuted(muted)
         say(if (muted) "Sound off" else "Sound on")
     }
 
@@ -336,7 +493,7 @@ class PlayerSession(
         if (minutes != null) sleepJob = scope.launch {
             delay(minutes * 60_000L)
             sleepAt = null
-            player?.pause()
+            pause()
             onSleep?.invoke()
         }
         activity++
@@ -489,7 +646,7 @@ class PlayerSession(
         links = emptyList()
         loadJob = scope.launch {
             if (delayMs > 0) delay(delayMs)
-            if (player == null) return@launch
+            if (player == null && remote == null) return@launch
             val target = channel
             links = try {
                 ranker(target)
@@ -503,12 +660,19 @@ class PlayerSession(
     }
 
     private fun open() {
-        val p = player ?: return
-        val stream = links.getOrNull(streamIndex) ?: run { status = Status.Failed; return }
+        val screen = remote
+        if (screen != null) links = links.filter { it.userAgent == null && it.referrer == null } // a TV can't be told to send these
+        val stream = links.getOrNull(streamIndex) ?: run { failed(); return }
         status = Status.Loading
-        p.setMediaSource(sourceFor(stream))
-        p.prepare()
-        p.playWhenReady = true
+        if (screen != null) {
+            paused = false
+            screen.play(channel, stream, mimeFor(stream.url, forcedHls)) { onRemote(screen, it) }
+        } else {
+            val p = player ?: return
+            p.setMediaSource(sourceFor(stream))
+            p.prepare()
+            p.playWhenReady = true
+        }
         watchdog?.cancel()
         watchdog = scope.launch {
             delay(START_TIMEOUT_MS)
@@ -526,7 +690,14 @@ class PlayerSession(
         val data = DefaultDataSource.Factory(context, http)
         val impatient = DefaultLoadErrorHandlingPolicy(1) // dead links should fail fast, not retry for half a minute
         val mime = mimeFor(stream.url, forcedHls)
-        val item = MediaItem.Builder().setUri(stream.url).setMimeType(mime).build()
+        val about = MediaMetadata.Builder()
+            .setTitle(channel.name)
+            .setArtist("Airwave IPTV")
+            .setArtworkUri(channel.logo?.let(Uri::parse))
+            .setMediaType(MediaMetadata.MEDIA_TYPE_TV_CHANNEL)
+            .setIsPlayable(true)
+            .build()
+        val item = MediaItem.Builder().setMediaId(channel.id).setUri(stream.url).setMimeType(mime).setMediaMetadata(about).build()
         return when (mime) {
             MimeTypes.APPLICATION_M3U8 -> HlsMediaSource.Factory(data).setLoadErrorHandlingPolicy(impatient).createMediaSource(item)
             MimeTypes.APPLICATION_MPD -> DashMediaSource.Factory(data).setLoadErrorHandlingPolicy(impatient).createMediaSource(item)
@@ -536,11 +707,12 @@ class PlayerSession(
 
     /** Walks the fallbacks: resync a live stream, re-read an unlabelled address as HLS, then the backup streams. */
     private fun onFailure(error: PlaybackException?) {
-        val p = player ?: return
+        val p = player
+        if (p == null && remote == null) return
         watchdog?.cancel()
         val stream = links.getOrNull(streamIndex)
         when {
-            error?.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+            p != null && error?.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                 p.seekToDefaultPosition(); p.prepare()
             }
             playedOnce && !retriedAfterPlaying -> {
@@ -559,14 +731,38 @@ class PlayerSession(
                 open()
             }
             else -> {
-                p.stop()
-                status = Status.Failed
+                p?.stop()
+                failed()
             }
         }
     }
 
+    /** Every link was tried. Remembered, so the lists can show the channel faint or leave it out. */
+    private fun failed() {
+        status = Status.Failed
+        if (remote == null) UserStore.markFailed(channel.id) // what a TV can't play may still play here
+    }
+
+    /** Takes the channel being watched out of every list, and moves on. Settings can bring it back. */
+    fun hideChannel() {
+        val gone = channel
+        UserStore.setChannelHidden(gone.id, true)
+        closeMenu()
+        say("${gone.name} is hidden")
+        if (queue.size < 2) return
+        val at = index
+        queue = queue.filterIndexed { i, _ -> i != at }
+        index = at.coerceAtMost(queue.size - 1) // the channel after it has moved into its place
+        previous = previous?.let { when { it == at -> null; it > at -> it - 1; else -> it } }?.takeIf { it != index }
+        bannerVisible = true
+        activity++
+        load(0)
+    }
+
     companion object {
         private const val START_TIMEOUT_MS = 15_000L
+        /** Media sessions need a name of their own while an older player is still closing. */
+        private var sessions = 0
         private const val TYPE_MS = 1_600L
         private const val NOTICE_MS = 2_200L
         private const val UNLOCK_MS = 3_000L

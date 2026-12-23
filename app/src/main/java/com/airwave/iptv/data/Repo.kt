@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,6 +24,8 @@ data class RepoState(
     val refreshing: Boolean = false,
     /** Set when the last update failed; the previous list stays in use. */
     val error: String? = null,
+    /** Every category in the list, hidden ones included, for Settings. */
+    val categories: List<String> = emptyList(),
 )
 
 /**
@@ -67,6 +70,7 @@ object Repo {
     private var extras = Extras.NONE
     /** The list as downloaded, before extras are laid over it. */
     private var listed: List<Channel> = emptyList()
+    private var listedAt = 0L
 
     fun init(context: Context) {
         if (started) return
@@ -81,11 +85,17 @@ object Repo {
             }
             update(force = false)
         }
+        // Choosing another home language, hiding a category and the like reshape the lists at once.
+        scope.launch {
+            UserStore.taste.drop(1).collect { lock.withLock { if (listed.isNotEmpty()) publish(listed, listedAt) } }
+        }
     }
 
     private fun publish(channels: List<Channel>, at: Long) {
         listed = channels
-        _state.update { it.copy(catalog = CatalogBuilder.organize(CatalogBuilder.applyExtras(channels, extras), at)) }
+        listedAt = at
+        val complete = CatalogBuilder.applyExtras(channels, extras)
+        _state.update { it.copy(catalog = CatalogBuilder.organize(complete, at, UserStore.taste.value), categories = CatalogBuilder.categoriesIn(complete)) }
     }
 
     /** Called whenever the app comes to the front: checks only if the last check is old. */

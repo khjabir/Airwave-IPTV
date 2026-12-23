@@ -14,8 +14,9 @@ object CatalogBuilder {
     private const val ENGLISH = "English"
     private const val MAX_BACKUPS = 4
 
-    const val SECTION_INDIA = "from India"
     const val SECTION_WORLD = "around the world"
+    const val ADULT_TITLE = "Adult (18+)"
+    const val ADULT_KEY = "cat:${Channel.ADULT}"
 
     // ---------------------------------------------------------------- merge
 
@@ -24,7 +25,7 @@ object CatalogBuilder {
         languagesByUrl: Map<String, List<String>>,
         records: List<StreamRecord>,
     ): List<Channel> {
-        val backups = HashMap<String, MutableList<StreamRecord>>()
+        val backups = LinkedHashMap<String, MutableList<StreamRecord>>()
         val unlinked = LinkedHashMap<String, MutableList<StreamRecord>>()
         for (r in records) {
             val ch = r.channel
@@ -46,7 +47,6 @@ object CatalogBuilder {
         for (e in main) {
             val categories = e.group.split(';').map { it.trim() }
                 .filter { it.isNotEmpty() && !it.equals("Undefined", true) }
-            if (categories.any { it.equals("XXX", true) }) continue
             val id = e.id.ifEmpty { "u:${e.url}" }
             if (!seenIds.add(id)) continue
             val streams = ArrayList<Stream>(2)
@@ -71,6 +71,26 @@ object CatalogBuilder {
                 geoBlocked = e.geoBlocked,
                 partTime = e.partTime,
                 streams = streams,
+            )
+        }
+
+        // Channels the playlist leaves out although the stream file still carries them: listed all the same.
+        val listed = main.mapTo(HashSet()) { it.id.substringBefore('@') }
+        for ((key, list) in backups) {
+            val base = key.substringBefore('@')
+            if (base in listed) continue
+            val fresh = list.filter { seenUrls.add(it.url) }
+            if (fresh.isEmpty() || !seenIds.add(key)) continue
+            out += Channel(
+                id = key,
+                name = M3uParser.cleanName(fresh[0].title).ifEmpty { base },
+                logo = null,
+                country = countryOf(key),
+                categories = emptyList(),
+                languages = emptyList(),
+                geoBlocked = fresh[0].geoBlocked,
+                partTime = fresh[0].partTime,
+                streams = fresh.take(MAX_BACKUPS + 1).map { Stream(it.url, it.userAgent, it.referrer) },
             )
         }
 
@@ -99,7 +119,7 @@ object CatalogBuilder {
 
     /** Lays extra_channels.json over the list: hides, amends, then appends channels the list doesn't have. */
     fun applyExtras(channels: List<Channel>, extras: Extras): List<Channel> {
-        if (extras.channels.isEmpty() && extras.hidden.isEmpty()) return channels
+        if (extras.channels.isEmpty() && extras.hidden.isEmpty() && extras.adult.isEmpty()) return channels
         // An entry may name a channel with or without its feed: "ReporterTV.in" covers "ReporterTV.in@SD".
         val byId = HashMap<String, MutableList<Int>>()
         extras.channels.forEachIndexed { i, e -> if (e.id != null) byId.getOrPut(e.id) { ArrayList(1) }.add(i) }
@@ -112,6 +132,7 @@ object CatalogBuilder {
             for (key in if (base == c.id) listOf(c.id) else listOf(c.id, base)) {
                 byId[key]?.forEach { i -> used[i] = true; result = result.amended(extras.channels[i]) }
             }
+            if (c.id in extras.adult || base in extras.adult) result = result.asAdult()
             out += result
         }
         extras.channels.forEachIndexed { i, e ->
@@ -184,7 +205,7 @@ object CatalogBuilder {
         "Documentary" to "Documentaries", "Classic" to "Classics", "Outdoor" to "Outdoors",
         "Auto" to "Motoring", "Relax" to "Relaxation", "General" to "General interest",
         "Religious" to "Devotional", "Shop" to "Shopping", "Legislative" to "Parliament and government",
-        "Public" to "Public access",
+        "Public" to "Public access", Channel.ADULT to "Adult",
     )
     const val UNCATEGORISED = "Uncategorised"
 
@@ -208,69 +229,84 @@ object CatalogBuilder {
         return best
     }
 
-    private fun Channel.isMalayalam() = languages.contains(MALAYALAM)
-    private fun Channel.isIndian() = country == INDIA
     private fun Channel.isNews() = categories.contains("News")
     private fun Channel.isDevotional() = categories.contains("Religious")
 
     private val byName = compareBy<Channel> { it.searchKey }
     private val byFocus = compareBy<Channel> { focusRank(it) }.then(byName)
-    private val indiaThenFocus = compareBy<Channel> { if (it.isIndian()) 0 else 1 }.then(byFocus)
-
-    /** Malayalam, then the rest of India, then English, then everyone else. Used wherever a list mixes countries. */
-    private val closeToHome = compareBy<Channel> {
-        when {
-            it.isMalayalam() -> 0
-            it.isIndian() -> 1
-            it.languages.contains(ENGLISH) -> 2
-            else -> 3
-        }
-    }.then(byName)
 
     private val malayalamOrder = compareBy<Channel> { c ->
         val i = MALAYALAM_FIRST.indexOfFirst { c.searchKey.startsWith(it) }
         if (i < 0 || c.isNews() || c.isDevotional()) MALAYALAM_FIRST.size else i
     }.then(byFocus)
 
-    fun organize(all: List<Channel>, updatedAt: Long): Catalog {
-        val channels = all.sortedWith(byName)
-        val indian = channels.filter { it.isIndian() }
-        val malayalam = channels.filter { it.isMalayalam() }
+    /**
+     * Builds every list the app shows. [taste] says which language and country Home opens on and
+     * what is hidden; with the defaults that is Malayalam first, then India, then the world.
+     */
+    fun organize(all: List<Channel>, updatedAt: Long, taste: Taste = Taste()): Catalog {
+        val language = taste.language
+        val country = taste.country
+        fun shown(category: String) = category !in taste.hiddenCategories
+        // A channel goes when every category it is filed under has been hidden.
+        fun hiddenByCategory(c: Channel) = if (c.categories.isEmpty()) !shown(Taste.NO_CATEGORY) else c.categories.none(::shown)
+        val kept = all.filter { it.id !in taste.hiddenChannels }
+        val adult = if (shown(Channel.ADULT)) kept.filter { it.adult }.sortedWith(byName) else emptyList()
+        val channels = kept.filter { !it.adult && !hiddenByCategory(it) }.sortedWith(byName)
+
+        fun Channel.speaksHome() = language != null && languages.contains(language)
+        fun Channel.isLocal() = country != null && this.country == country
+        val localThenFocus = compareBy<Channel> { if (it.isLocal()) 0 else 1 }.then(byFocus)
+        // The home language, then the home country, then English, then everyone else. Used wherever a list mixes countries.
+        val closeToHome = compareBy<Channel> {
+            when {
+                it.speaksHome() -> 0
+                it.isLocal() -> 1
+                it.languages.contains(ENGLISH) -> 2
+                else -> 3
+            }
+        }.then(byName)
 
         val home = ArrayList<ChannelGroup>()
         fun row(key: String, title: String, list: List<Channel>, section: String? = null, preview: Int = 24) {
             if (list.isNotEmpty()) home += ChannelGroup("home:$key", title, list, section = section, preview = preview)
         }
 
-        // 1. Malayalam, entertainment first.
-        row("ml", "Malayalam", malayalam.filter { !it.isNews() && !it.isDevotional() }.sortedWith(malayalamOrder), preview = 60)
-        row("ml-news", "Malayalam news", malayalam.filter { it.isNews() }.sortedWith(byName))
-        row("ml-devotional", "Malayalam devotional", malayalam.filter { it.isDevotional() && !it.isNews() }.sortedWith(byName))
-
-        // 2. The rest of India.
-        row("in-movies", "Movies", indian.filter { "Movies" in it.categories }.sortedWith(closeToHome), SECTION_INDIA)
-        row("in-music", "Music", indian.filter { "Music" in it.categories }.sortedWith(closeToHome), SECTION_INDIA)
-        row("in-entertainment", "Entertainment", indian.filter { c -> c.categories.any { it in ENTERTAINMENT_SET } }.sortedWith(closeToHome), SECTION_INDIA)
-        val indianLanguages = indian.flatMap { it.languages }.groupingBy { it }.eachCount()
-            .filter { it.value >= 10 && it.key != MALAYALAM && it.key != ENGLISH }
-            .entries.sortedByDescending { it.value }.map { it.key }
-        for (language in indianLanguages) {
-            row("lang:$language", language, channels.filter { language in it.languages }.sortedWith(indiaThenFocus))
+        // 1. The home language, entertainment first.
+        if (language != null) {
+            val spoken = channels.filter { it.speaksHome() }
+            row("lang", language, spoken.filter { !it.isNews() && !it.isDevotional() }.sortedWith(if (language == MALAYALAM) malayalamOrder else byFocus), preview = 60)
+            if (shown("News")) row("lang-news", "$language news", spoken.filter { it.isNews() }.sortedWith(byName))
+            if (shown("Religious")) row("lang-devotional", "$language devotional", spoken.filter { it.isDevotional() && !it.isNews() }.sortedWith(byName))
         }
-        row("in-news", "News", indian.filter { it.isNews() }.sortedWith(closeToHome), SECTION_INDIA)
-        row("in-devotional", "Devotional", indian.filter { it.isDevotional() }.sortedWith(closeToHome), SECTION_INDIA)
-        row("in-all", "Every channel", indian.sortedWith(byFocus), SECTION_INDIA)
+
+        // 2. The rest of the home country.
+        val local = channels.filter { it.isLocal() }
+        val localLanguages = local.flatMap { it.languages }.groupingBy { it }.eachCount()
+            .filter { it.value >= 10 && it.key != language && it.key != ENGLISH }
+            .entries.sortedByDescending { it.value }.map { it.key }
+        if (country != null) {
+            val section = "from ${countryName(country)}"
+            if (shown("Movies")) row("country-movies", "Movies", local.filter { "Movies" in it.categories }.sortedWith(closeToHome), section)
+            if (shown("Music")) row("country-music", "Music", local.filter { "Music" in it.categories }.sortedWith(closeToHome), section)
+            row("country-entertainment", "Entertainment", local.filter { c -> c.categories.any { it in ENTERTAINMENT_SET && shown(it) } }.sortedWith(closeToHome), section)
+            for (l in localLanguages) row("lang:$l", l, channels.filter { l in it.languages }.sortedWith(localThenFocus))
+            if (shown("News")) row("country-news", "News", local.filter { it.isNews() }.sortedWith(closeToHome), section)
+            if (shown("Religious")) row("country-devotional", "Devotional", local.filter { it.isDevotional() }.sortedWith(closeToHome), section)
+            row("country-all", "Every channel", local.sortedWith(byFocus), section)
+        }
 
         // 3. Everything else, by category.
         val categoryNames = channels.flatMap { it.categories }.toSet()
-        val orderedCategories = CATEGORY_ORDER.filter { it in categoryNames } + (categoryNames - CATEGORY_ORDER.toSet()).sorted()
-        val abroad = channels.filter { !it.isIndian() }
+        val orderedCategories = (CATEGORY_ORDER.filter { it in categoryNames } + (categoryNames - CATEGORY_ORDER.toSet()).sorted()).filter(::shown)
+        val abroad = if (country != null) channels.filter { !it.isLocal() } else channels
+        val world = if (country != null) SECTION_WORLD else null
         for (category in orderedCategories) {
-            row("cat:$category", categoryTitle(category), abroad.filter { category in it.categories }.sortedWith(closeToHome), SECTION_WORLD)
+            row("cat:$category", categoryTitle(category), abroad.filter { category in it.categories }.sortedWith(closeToHome), world)
         }
-        row("uncategorised", UNCATEGORISED, abroad.filter { it.categories.isEmpty() }.sortedWith(closeToHome), SECTION_WORLD)
+        row("uncategorised", UNCATEGORISED, abroad.filter { it.categories.isEmpty() }.sortedWith(closeToHome), world)
 
-        // Browse: every category, language and country, each with Malayalam and Indian channels first.
+        // Browse: every category, language and country, each with the home language and country first.
         val categories = ArrayList<ChannelGroup>()
         for (category in orderedCategories) {
             categories += ChannelGroup("cat:$category", categoryTitle(category), channels.filter { category in it.categories }.sortedWith(closeToHome))
@@ -278,21 +314,29 @@ object CatalogBuilder {
         channels.filter { it.categories.isEmpty() }.takeIf { it.isNotEmpty() }?.let {
             categories += ChannelGroup("cat:", UNCATEGORISED, it.sortedWith(closeToHome))
         }
+        // Adult channels sit last and apart: this is the only list they are in.
+        if (adult.isNotEmpty()) categories += ChannelGroup(ADULT_KEY, ADULT_TITLE, adult, adult = true)
 
         val byLanguage = HashMap<String, MutableList<Channel>>()
         for (c in channels) for (l in c.languages) byLanguage.getOrPut(l) { ArrayList() }.add(c)
-        val languageOrder = compareBy<String> { if (it == MALAYALAM) 0 else if ((indianLanguages.indexOf(it)) >= 0) 1 else 2 }
-            .thenBy { indianLanguages.indexOf(it) }.thenByDescending { byLanguage.getValue(it).size }.thenBy { it }
+        val languageOrder = compareBy<String> { if (it == language) 0 else if ((localLanguages.indexOf(it)) >= 0) 1 else 2 }
+            .thenBy { localLanguages.indexOf(it) }.thenByDescending { byLanguage.getValue(it).size }.thenBy { it }
         val languages = byLanguage.keys.sortedWith(languageOrder).map { l ->
-            ChannelGroup("lang:$l", l, byLanguage.getValue(l).sortedWith(indiaThenFocus))
+            ChannelGroup("lang:$l", l, byLanguage.getValue(l).sortedWith(localThenFocus))
         }
 
         val byCountry = HashMap<String, MutableList<Channel>>()
         for (c in channels) byCountry.getOrPut(c.country) { ArrayList() }.add(c)
         val countries = byCountry.entries
             .map { (code, list) -> ChannelGroup("country:$code", countryName(code), list.sortedWith(byFocus), badge = flag(code)) }
-            .sortedWith(compareBy<ChannelGroup> { if (it.key == "country:$INDIA") 0 else if (it.key == "country:") 2 else 1 }.thenBy { it.title })
+            .sortedWith(compareBy<ChannelGroup> { if (country != null && it.key == "country:$country") 0 else if (it.key == "country:") 2 else 1 }.thenBy { it.title })
 
-        return Catalog(channels, home, categories, languages, countries, updatedAt)
+        return Catalog(channels, home, categories, languages, countries, updatedAt, adult, taste)
+    }
+
+    /** Every category name in [all], in display order, for the Settings list of what to hide. */
+    fun categoriesIn(all: List<Channel>): List<String> {
+        val names = all.flatMap { it.categories }.filterNot { it.equals(Channel.ADULT, true) }.toSet()
+        return CATEGORY_ORDER.filter { it in names } + (names - CATEGORY_ORDER.toSet()).sorted()
     }
 }

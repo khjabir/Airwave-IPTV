@@ -1,5 +1,6 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.player.Status
 import android.app.Application
 import android.content.Context
 import android.os.Looper
@@ -18,6 +19,11 @@ import com.airwave.iptv.data.UserStore
 import com.airwave.iptv.player.Aspect
 import com.airwave.iptv.player.Menu
 import com.airwave.iptv.player.PlayerSession
+import androidx.media3.common.Player
+import com.airwave.iptv.player.RemoteScreen
+import com.airwave.iptv.player.RemoteState
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,7 +44,28 @@ class PlayerControlsTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
-    @Before fun setUp() = UserStore.init(context)
+    @Before fun setUp() = UserStore.reload(context)
+
+    @Test fun `a channel that will not play is remembered, and one that is hidden moves on`() {
+        val s = session(3)
+        s.start(); idle(600)
+        assertEquals(Status.Failed, s.status)
+        assertEquals("no link worked, so it is marked", setOf("c1"), UserStore.broken.value)
+        s.hideChannel()
+        assertEquals(setOf("c1"), UserStore.hiddenChannels.value)
+        assertEquals("the hidden channel leaves the queue", listOf("c2", "c3"), s.queue.map { it.id })
+        assertEquals("the next channel takes over", "c2", s.channel.id)
+        assertEquals("Channel 1 is hidden", s.notice)
+        s.select(1); idle()
+        s.hideChannel()
+        assertEquals("hiding the last one steps back to what is left", "c2", s.channel.id)
+        assertNull("and there is no 'last channel' to go back to", s.previous)
+        s.close()
+
+        val adult = Channel("a1", "After Dark", null, "US", listOf("XXX"), emptyList(), false, false, emptyList())
+        assertTrue(adult.adult && !channels(1)[0].adult)
+        assertTrue(channels(1)[0].asAdult().adult)
+    }
 
     private fun channels(n: Int) = (1..n).map { Channel("c$it", "Channel $it", null, "IN", emptyList(), emptyList(), false, false, listOf(Stream("https://example.invalid/$it.m3u8"))) }
 
@@ -50,6 +77,115 @@ class PlayerControlsTest {
         assertTrue("key $code is used by the player", s.onKey(KeyEvent(KeyEvent.ACTION_DOWN, code)))
         s.onKey(KeyEvent(KeyEvent.ACTION_UP, code))
         idle()
+    }
+
+    @Test fun `sound carries on in the background without the picture`() {
+        val s = session()
+        s.start(); idle()
+        val p = s.player!!
+        assertNotNull("a media session is there for the lock screen, a headset and the notification", s.mediaSession)
+        assertFalse(p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
+        s.toBackground(true)
+        assertTrue(s.background)
+        assertTrue("the picture is switched off while nobody can see it", p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
+        s.zap(1); idle(600)
+        assertTrue("changing channel from the notification keeps it off", p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
+        s.toBackground(false)
+        assertFalse("back on screen, the picture returns", p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
+        s.stop()
+        assertNull("the media session ends with the player", s.mediaSession)
+        assertFalse(s.background)
+        s.close()
+    }
+
+    @Test fun `a headset or the notification can pause, play and change channel`() {
+        val s = session(3)
+        s.start(); idle()
+        val outside = s.mediaSession!!.player
+        assertTrue("Next is offered although live TV has a single item", outside.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue(outside.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        outside.pause(); idle()
+        assertTrue(s.paused)
+        outside.play(); idle()
+        assertFalse(s.paused)
+        var stopped = false
+        s.onStopRequested = { stopped = true }
+        outside.stop(); idle()
+        assertTrue("Stop from outside closes the player instead of leaving a dead screen", stopped)
+        s.close()
+
+        val alone = session(1)
+        alone.start(); idle()
+        assertFalse("with one channel there is nothing to skip to", alone.mediaSession!!.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+        alone.close()
+    }
+
+    /** A TV that records what it was asked to do. */
+    private class FakeTv(override val name: String = "Living room TV") : RemoteScreen {
+        val played = mutableListOf<String>()
+        var wasPaused = false; var wasMuted = false; var stopped = 0
+        var tell: ((RemoteState) -> Unit)? = null
+        override fun play(channel: Channel, stream: Stream, mime: String?, onState: (RemoteState) -> Unit) { played += stream.url; tell = onState }
+        override fun setPaused(paused: Boolean) { wasPaused = paused }
+        override fun setMuted(muted: Boolean) { wasMuted = muted }
+        override fun stop() { stopped++ }
+    }
+
+    @Test fun `casting hands the channel to the TV and takes it back`() {
+        val two = Channel("c1", "Channel 1", null, "IN", emptyList(), emptyList(), false, false, listOf(
+            Stream("https://example.invalid/needs-headers.m3u8", userAgent = "Special/1.0"),
+            Stream("https://example.invalid/a.m3u8"), Stream("https://example.invalid/b.m3u8"),
+        ))
+        val s = PlayerSession(context, listOf(two) + channels(3).drop(1), 0, ranker = { it.streams })
+        s.start(); idle()
+        val tv = FakeTv()
+        s.playOn(tv); idle()
+        assertNull("this device goes quiet", s.player)
+        assertSame(tv, s.remote)
+        assertEquals("links that need the app's own headers are not sent to a TV", listOf("https://example.invalid/a.m3u8"), tv.played)
+        assertEquals(Status.Loading, s.status)
+        tv.tell!!(RemoteState.Playing)
+        assertEquals(Status.Playing, s.status)
+        assertEquals(listOf("c1"), UserStore.recents.value)
+
+        s.pause(); assertTrue(tv.wasPaused)
+        tv.tell!!(RemoteState.Paused); assertTrue(s.paused)
+        s.play(); assertFalse(tv.wasPaused)
+        s.toggleMute(); assertTrue(tv.wasMuted)
+
+        tv.tell!!(RemoteState.Failed); idle()
+        assertEquals("it was playing: the same link is tried once more", 2, tv.played.size)
+        tv.tell!!(RemoteState.Failed); idle()
+        assertEquals("then the backup", "https://example.invalid/b.m3u8", tv.played.last())
+        tv.tell!!(RemoteState.Failed); idle()
+        assertEquals(Status.Failed, s.status)
+        assertTrue("what a TV can't play is not held against the channel on this device", UserStore.broken.value.isEmpty())
+
+        s.zap(1); idle(600)
+        assertEquals("changing channel sends the next one to the TV", "https://example.invalid/2.m3u8", tv.played.last())
+        tv.tell!!(RemoteState.Playing)
+
+        s.playOn(null); idle()
+        assertEquals(1, tv.stopped)
+        assertNull(s.remote)
+        assertNotNull("playback is back on this device", s.player)
+
+        // The TV is switched off, or someone else takes it over.
+        val again = FakeTv()
+        s.playOn(again); idle()
+        again.tell!!(RemoteState.Playing)
+        var gone = false
+        s.onRemoteGone = { gone = true }
+        again.tell!!(RemoteState.Gone)
+        assertTrue("the player is told, and does not start playing aloud here by itself", gone && s.player == null && s.remote == null)
+
+        // A TV that never answers: back to this device.
+        val silent = FakeTv("Bedroom TV")
+        s.playOn(silent); idle()
+        silent.tell!!(RemoteState.Gone); idle()
+        assertEquals("Couldn't reach Bedroom TV", s.notice)
+        assertNotNull(s.player)
+        s.close()
     }
 
     @Test fun `pause, play and mute`() {

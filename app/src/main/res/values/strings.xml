@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Airwave IPTV</string>
+
+    <!-- Where new versions are looked for: the GitHub repository whose top folder holds AirwaveIPTV-x.y.apk.
+         If you fork the project and publish your own builds, change this to your repository. -->
+    <string name="repo" translatable="false">khjabir/Airwave-IPTV</string>
+
+    <!-- Name of the notification group for the playback controls, as Android's settings show it. -->
+    <string name="playback_channel">Now playing</string>
 </resources>

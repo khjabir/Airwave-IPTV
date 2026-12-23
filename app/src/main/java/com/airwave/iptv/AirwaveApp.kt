@@ -21,6 +21,7 @@ class AirwaveApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         UserStore.init(this)
         Repo.init(this)
+        TvHome.start(this)
     }
 
     /** Logos: small, many, from slow hosts. Keep them on disk and give up quickly on dead ones. */
@@ -29,7 +30,7 @@ class AirwaveApp : Application(), SingletonImageLoader.Factory {
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                chain.proceed(chain.request().newBuilder().header("User-Agent", "AirwaveIPTV/1.1 (Android)").build())
+                chain.proceed(chain.request().newBuilder().header("User-Agent", "AirwaveIPTV (Android)").build())
             }
             .build()
         return ImageLoader.Builder(context)

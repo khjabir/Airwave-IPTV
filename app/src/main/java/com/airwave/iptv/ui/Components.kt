@@ -1,5 +1,8 @@
 package com.airwave.iptv.ui
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.alpha
 import android.view.KeyEvent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -199,7 +202,9 @@ fun ChannelCard(
 ) {
     val press = remember { PressState() }
     val scale = focusScale(press)
-    Column(modifier.pressable(press, label = channel.name, onFocus = onFocus, onLongClick = onLongClick, onClick = onClick)) {
+    // A channel that didn't play here lately stays in its place, drawn faint, until it works again.
+    val faint = channel.id in LocalBroken.current && !nowPlaying
+    Column(modifier.pressable(press, label = channel.name, onFocus = onFocus, onLongClick = onLongClick, onClick = onClick).alpha(if (faint) 0.42f else 1f)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -336,6 +341,29 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
             .background(if (press.focused) Palette.Kasavu else Palette.Reed.copy(alpha = 0.85f)),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, if (press.focused) Palette.Ink else tint, size = size / 2) }
+}
+
+/** One line of a settings page or a list of choices: a title, what it is set to, and a tick when chosen. */
+@Composable
+fun ListRow(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, value: String? = null, selected: Boolean = false, onFocus: (() -> Unit)? = null) {
+    val press = remember { PressState() }
+    val ink = press.focused
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (ink) Palette.Kasavu else if (press.pressed) Palette.Reed else Palette.Deep)
+            .pressable(press, label = title, onFocus = onFocus, onClick = onClick)
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, style = Type.button, color = if (ink) Palette.Ink else Palette.Cotton, maxLines = 1)
+            if (value != null) Txt(value, style = Type.small, color = if (ink) Palette.Ink else Palette.Mist, maxLines = 2)
+        }
+        if (selected) Icon(Icons.Filled.Check, if (ink) Palette.Ink else Palette.Kasavu, modifier = Modifier.padding(start = 10.dp), size = 20.dp)
+    }
 }
 
 // ------------------------------------------------------------------ misc

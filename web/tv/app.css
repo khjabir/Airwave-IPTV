@@ -140,6 +140,8 @@ svg { fill: currentColor; }
 .keys .card:focus .plate { transform: scale(1.07); box-shadow: 0 0 0 0.19rem var(--gold); }
 .keys .card:focus .name { color: var(--cotton); }
 .card:active .plate { transform: scale(0.97); }
+.card.faint .plate, .card.faint .name { opacity: 0.4; } /* didn't play here lately, or can't in a browser */
+.keys .card.faint:focus .plate, .keys .card.faint:focus .name { opacity: 0.75; }
 .card.more .plate { background: var(--deep); flex-direction: column; gap: 0.1rem; color: var(--cotton); font-weight: 600; }
 .card.more .plate small { font-weight: 400; font-size: 0.75rem; color: var(--mist); }
 .keys .card.more:focus .plate { color: var(--gold); }
@@ -203,12 +205,31 @@ a.pill { color: var(--cotton); text-decoration: none; }
 .prose p.plain { color: var(--cotton); }
 .prose p.bad { color: var(--coral); }
 .prose .line { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.9rem; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; width: 100%; min-height: 3.5rem; margin-top: 0.5rem; padding: 0.5rem 1rem; border-radius: 0.75rem; background: var(--deep); }
+.setting b { display: block; font-weight: 600; font-size: 0.9375rem; }
+.setting small { display: block; font-size: 0.75rem; color: var(--mist); }
+.setting.on::after { content: ""; flex: none; width: 0.42rem; height: 0.8rem; margin-right: 0.3rem; border: solid var(--gold); border-width: 0 0.16rem 0.16rem 0; transform: rotate(45deg); }
+.setting:hover { background: var(--reed); }
+.keys .setting:focus { background: var(--gold); color: var(--ink); }
+.keys .setting:focus small { color: var(--ink); }
+.keys .setting.on:focus::after { border-color: var(--ink); }
+.settings-list { padding: 0 var(--edge) 0 var(--start); max-width: 38rem; }
+.pills .hint { align-self: center; }
+.notice .line { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; margin-top: 1rem; }
 .prose a:not(.pill) { color: var(--gold); }
 .prose a.pill { text-decoration: none; }
 p.prose { padding-bottom: 0.2rem; }
 
 /* ------------------------------------------------------------------ toast */
 
+.help { position: fixed; inset: 0; z-index: 70; background: rgba(10, 28, 31, 0.9); display: flex; align-items: center; justify-content: center; padding: 1.5rem; overflow-y: auto; }
+.help-card { background: var(--deep); border: 1px solid var(--hair); border-radius: 1.2rem; padding: 1.6rem 1.8rem; max-width: 46rem; width: 100%; display: flex; flex-direction: column; gap: 1.1rem; margin: auto; }
+.help-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.4rem 2.4rem; }
+.help h3 { font-size: 1rem; font-weight: 600; color: var(--mist); margin-bottom: 0.5rem; }
+.help dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1rem; align-items: baseline; }
+.help kbd { font: inherit; font-weight: 600; font-size: 0.875rem; background: var(--reed); border-radius: 0.4rem; padding: 0.15rem 0.5rem; white-space: nowrap; }
+.help dd { color: var(--cotton); }
+.help .pill { align-self: flex-start; }
 .toast { position: fixed; left: 50%; bottom: 5.5rem; transform: translateX(-50%); z-index: 60; background: var(--cotton); color: var(--ink); padding: 0.55rem 1.1rem; border-radius: 99rem; font-weight: 500; box-shadow: 0 0.4rem 1.5rem rgba(0, 0, 0, 0.4); }
 
 /* ----------------------------------------------------------------- player */

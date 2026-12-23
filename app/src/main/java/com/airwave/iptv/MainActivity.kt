@@ -1,5 +1,6 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.ui.LocalScreenBack
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -64,6 +65,8 @@ import com.airwave.iptv.data.Channel
 import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.RepoState
 import com.airwave.iptv.data.UserStore
+import com.airwave.iptv.ui.UpdatePrompt
+import com.airwave.iptv.data.Updates
 import com.airwave.iptv.player.PlayerActivity
 import com.airwave.iptv.ui.Actions
 import com.airwave.iptv.ui.BrowseScreen
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Repo.refreshIfStale() // a TV app can stay open for days; pick up list changes without a restart
+        Updates.check(this) // asks the project's page at most once a day
     }
 }
 
@@ -121,8 +125,12 @@ fun appActions(context: Context) = Actions(
     },
     openGroup = { key -> context.startActivity(Intent(context, GridActivity::class.java).putExtra(GridActivity.GROUP, key)) },
     toggleFavourite = { channel: Channel ->
-        val added = UserStore.toggleFavourite(channel.id)
-        Toast.makeText(context, if (added) "Added to Favourites" else "Removed from Favourites", Toast.LENGTH_SHORT).show()
+        if (channel.adult) {
+            Toast.makeText(context, "Adult channels are kept out of Favourites", Toast.LENGTH_SHORT).show()
+        } else {
+            val added = UserStore.toggleFavourite(channel.id)
+            Toast.makeText(context, if (added) "Added to Favourites" else "Removed from Favourites", Toast.LENGTH_SHORT).show()
+        }
     },
     refresh = { Repo.refresh() },
 )
@@ -134,14 +142,35 @@ fun MainScreen() {
     val favouriteIds by UserStore.favourites.collectAsStateWithLifecycle()
     val recentIds by UserStore.recents.collectAsStateWithLifecycle()
     val actions = remember(context) { appActions(context) }
-    MainContent(state, favouriteIds, recentIds, actions)
+    val ask by Asks.pending.collectAsStateWithLifecycle()
+    val update by Updates.available.collectAsStateWithLifecycle()
+    val asking by Updates.asking.collectAsStateWithLifecycle()
+    val install by Updates.install.collectAsStateWithLifecycle()
+    val keeper = rememberSaveableStateHolder()
+    val offered = update
+    if (asking && offered != null) {
+        UpdatePrompt(offered, Updates.installed(context), install, onDownload = { Updates.download(context, offered) }, onLater = { Updates.later(context) })
+        BackHandler { Updates.later(context) }
+    } else {
+        // Kept, so the tab that was open is still open when the offer has been answered.
+        keeper.SaveableStateProvider("main") { MainContent(state, favouriteIds, recentIds, actions, ask, onAnswered = { Asks.pending.value = null }) }
+    }
 }
 
 /** The whole main screen as a function of its data, so it can be rendered and driven in tests. */
 @Composable
-fun MainContent(state: RepoState, favouriteIds: List<String>, recentIds: List<String>, actions: Actions) {
+fun MainContent(
+    state: RepoState,
+    favouriteIds: List<String>,
+    recentIds: List<String>,
+    actions: Actions,
+    /** A request from outside the app, answered once there is a channel list. */
+    ask: Ask? = null,
+    onAnswered: () -> Unit = {},
+) {
     val d = LocalDimens.current
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var searchFor by rememberSaveable { mutableStateOf<String?>(null) }
     val catalog = state.catalog
 
     Box(Modifier.fillMaxSize().background(Palette.Night).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -165,21 +194,40 @@ fun MainContent(state: RepoState, favouriteIds: List<String>, recentIds: List<St
         val favourites = remember(catalog, favouriteIds) { favouriteIds.mapNotNull(catalog::channel) }
         val recents = remember(catalog, recentIds) { recentIds.mapNotNull(catalog::channel) }
         val favouriteSet = remember(favouriteIds) { favouriteIds.toHashSet() }
+        LaunchedEffect(ask) {
+            when (ask) {
+                is Ask.Watch -> {
+                    // Adult channels open only from their own list, past its warning.
+                    val channel = catalog.channel(ask.id)?.takeUnless { it.adult }
+                    val list = if (channel != null && channel in favourites) favourites else listOfNotNull(channel)
+                    if (channel != null) actions.play(list, list.indexOf(channel))
+                }
+                is Ask.Find -> {
+                    val name = spokenName(ask.words)
+                    val clear = catalog.spoken(name)
+                    if (clear != null) actions.play(clear.first, clear.second)
+                    else { searchFor = name; tab = Tab.Search } // several fit, or none: show what there is
+                }
+                null -> return@LaunchedEffect
+            }
+            onAnswered()
+        }
         val holder = rememberSaveableStateHolder()
         val firstCard = remember { FocusRequester() }
         val railItems = remember { Tab.entries.associateWith { FocusRequester() } }
         var contentFocused by remember { mutableStateOf(false) }
+        val screenBack = remember { mutableStateOf<(() -> Unit)?>(null) }
 
         val content: @Composable () -> Unit = {
-            holder.SaveableStateProvider(tab.name) {
+            CompositionLocalProvider(LocalScreenBack provides screenBack) { holder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Home -> HomeScreen(catalog, favourites, recents, favouriteSet, actions, firstCard)
                     Tab.Browse -> BrowseScreen(catalog, actions)
                     Tab.Favourites -> FavouritesScreen(favourites, recents, favouriteSet, actions)
-                    Tab.Search -> SearchScreen(catalog, favouriteSet, actions)
+                    Tab.Search -> SearchScreen(catalog, favouriteSet, actions, startWith = searchFor)
                     Tab.Settings -> SettingsScreen(state, actions)
                 }
-            }
+            } }
         }
 
         if (d.isTv) {
@@ -195,6 +243,11 @@ fun MainContent(state: RepoState, favouriteIds: List<String>, recentIds: List<St
                 Modifier.fillMaxSize().onPreviewKeyEvent { event ->
                     val e = event.nativeKeyEvent
                     val isBack = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
+                    val inner = screenBack.value // a list of choices, or arranging favourites: step out of that first
+                    if (isBack && inner != null) {
+                        if (e.action == KeyEvent.ACTION_UP) inner()
+                        return@onPreviewKeyEvent true
+                    }
                     if (!isBack || !(contentFocused || tab != Tab.Home)) return@onPreviewKeyEvent false
                     if (e.action == KeyEvent.ACTION_UP) stepBack()
                     true

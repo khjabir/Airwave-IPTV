@@ -1,5 +1,17 @@
 package com.airwave.iptv
 
+import androidx.compose.ui.focus.focusRequester
+import com.airwave.iptv.ui.Type
+import com.airwave.iptv.ui.Txt
+import com.airwave.iptv.ui.PillButton
+import androidx.compose.runtime.key
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.KeyEvent
@@ -91,8 +103,42 @@ fun GridScreen(key: String, onBack: () -> Unit) {
             Notice("Nothing here now", "This list is empty after the latest update.", Modifier.fillMaxSize())
             return@Box
         }
+        if (group.adult && !AdultGate.open) {
+            AdultWarning(onAccept = { AdultGate.open = true }, onBack = onBack)
+            return@Box
+        }
         GridContent(group, remember(favouriteIds) { favouriteIds.toHashSet() }, actions, onBack)
     }
+}
+
+/** Whether the adult list has been opened since the app started. Asked again every time the app starts. */
+object AdultGate {
+    var open by mutableStateOf(false)
+}
+
+/** Shown before the adult list. The highlight starts on the way out. */
+@Composable
+fun AdultWarning(onAccept: () -> Unit, onBack: () -> Unit) {
+    val d = LocalDimens.current
+    val back = remember { FocusRequester() }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = d.edge), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Txt("Adults only", style = Type.heading)
+        Spacer(Modifier.height(10.dp))
+        Txt(
+            "These channels are meant for viewers aged 18 or over and can show nudity and sex. " +
+                "Don't open the list if you are under 18, if that is not legal where you are, or if children can see this screen. " +
+                "The app asks again each time it is started, and the category can be hidden for good in Settings.",
+            color = Palette.Mist, modifier = Modifier.widthIn(max = 520.dp),
+        )
+        Spacer(Modifier.height(22.dp))
+        Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            key("back") { PillButton("Go back", onClick = onBack, modifier = Modifier.focusRequester(back)) }
+            key("open") { PillButton("I am 18 or over: show the list", onClick = onAccept) }
+        }
+    }
+    if (d.isTv) LaunchedEffect(Unit) { back.requestWhenReady() }
 }
 
 @Composable

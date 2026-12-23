@@ -1,5 +1,18 @@
 package com.airwave.iptv.ui
 
+import com.airwave.iptv.data.UserStore
+import com.airwave.iptv.spoken
+import com.airwave.iptv.spokenName
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.speech.RecognizerIntent
+import android.content.Intent
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.DisposableEffect
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -345,6 +358,25 @@ fun BrowseScreen(catalog: Catalog, actions: Actions) {
 @Composable
 fun FavouritesScreen(favourites: List<Channel>, recents: List<Channel>, favouriteIds: Set<String>, actions: Actions) {
     val d = LocalDimens.current
+    var arranging by rememberSaveable { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<String?>(null) }
+    if (favourites.size < 2 && arranging) { arranging = false; moving = null }
+
+    // Back steps out of arranging before it leaves the screen.
+    val screenBack = LocalScreenBack.current
+    DisposableEffect(arranging, moving) {
+        screenBack.value = if (!arranging) null else ({ if (moving != null) moving = null else arranging = false })
+        onDispose { screenBack.value = null }
+    }
+    BackHandler(enabled = arranging) { if (moving != null) moving = null else arranging = false }
+    // Leaving the arranging grid would leave the highlight nowhere; it goes to the button that started it.
+    val orderButton = remember { FocusRequester() }
+    var wasArranging by remember { mutableStateOf(false) }
+    LaunchedEffect(arranging) {
+        if (wasArranging && !arranging && d.isTv) orderButton.requestWhenReady()
+        wasArranging = arranging
+    }
+
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Favourites", null)
         if (favourites.isEmpty() && recents.isEmpty()) {
@@ -352,6 +384,59 @@ fun FavouritesScreen(favourites: List<Channel>, recents: List<Channel>, favourit
                 "No favourites yet",
                 if (d.isTv) "Hold OK on any channel to keep it here." else "Touch and hold any channel to keep it here.",
                 Modifier.fillMaxSize(),
+            )
+            return@Column
+        }
+        if (favourites.size > 1) {
+            Row(
+                Modifier.padding(start = contentStart(), end = d.edge, bottom = 12.dp).focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton(if (arranging) "Done" else "Change the order", onClick = { arranging = !arranging; moving = null }, selected = arranging, modifier = Modifier.focusRequester(orderButton))
+                if (arranging) {
+                    val name = favourites.firstOrNull { it.id == moving }?.name
+                    Txt(
+                        when {
+                            name == null -> if (d.isTv) "Press OK on a channel to pick it up." else "Tap the channel to move."
+                            d.isTv -> "Moving $name: Left and Right move it, OK puts it down."
+                            else -> "Moving $name: tap where it should go."
+                        },
+                        color = Palette.Mist, maxLines = 2,
+                    )
+                }
+            }
+        }
+        if (arranging) {
+            // Only favourites, and a press picks up or drops instead of playing.
+            val pick = remember(favourites) {
+                Actions(
+                    play = { list, i ->
+                        val id = list[i].id
+                        val held = moving
+                        moving = when {
+                            held == null -> id
+                            held == id || d.isTv -> null
+                            else -> { UserStore.moveFavourite(held, i - list.indexOfFirst { it.id == held }); null }
+                        }
+                    },
+                    openGroup = {}, toggleFavourite = {}, refresh = {},
+                )
+            }
+            ChannelGrid(
+                favouriteIds = setOfNotNull(moving), // the heart marks the one in hand
+                actions = pick,
+                sections = listOf(null to favourites),
+                modifier = Modifier.onPreviewKeyEvent { event ->
+                    val held = moving ?: return@onPreviewKeyEvent false
+                    val step = when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> 0
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (step != 0 && event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) UserStore.moveFavourite(held, step)
+                    true // while a channel is in hand the arrows move it, not the highlight
+                },
             )
         } else {
             ChannelGrid(
@@ -366,13 +451,25 @@ fun FavouritesScreen(favourites: List<Channel>, recents: List<Channel>, favourit
     }
 }
 
-// ---------------------------------------------------------------- search
-
 @Composable
-fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions) {
+fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, startWith: String? = null) {
     val d = LocalDimens.current
+    val context = LocalContext.current
     var typed by rememberSaveable { mutableStateOf("") }
     val field = rememberTextFieldState()
+    fun put(words: String) { typed = words.take(40); field.setTextAndPlaceCursorAtEnd(words.take(40)) }
+    LaunchedEffect(startWith) { if (startWith != null) put(startWith) }
+
+    // Speaking a name: the device's own recogniser does the listening, where it has one.
+    val listen = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a channel name") }
+    val canSpeak = remember { listen.resolveActivity(context.packageManager) != null }
+    val heard = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
+        val name = spokenName(said)
+        put(name)
+        catalog.spoken(name)?.let { (list, index) -> actions.play(list, index) } // one clear answer plays straight away
+    }
+    val speak = { runCatching { heard.launch(listen) }; Unit }
     val query = if (d.isTv) typed else field.text.toString()
     val results = remember(query, catalog) { catalog.search(query) }
     val body: @Composable (Modifier) -> Unit = { modifier ->
@@ -391,6 +488,10 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions) 
                 QueryLine(query)
                 Spacer(Modifier.height(14.dp))
                 RemoteKeyboard(onType = { if (typed.length < 40) typed += it }, onDelete = { typed = typed.dropLast(1) }, onClear = { typed = "" })
+                if (canSpeak) {
+                    Spacer(Modifier.height(14.dp))
+                    PillButton("Say the name", onClick = speak, icon = Glyphs.Mic)
+                }
             }
             Box(Modifier.weight(1f).padding(top = d.top + 8.dp)) { body(Modifier.fillMaxSize()) }
         }
@@ -398,7 +499,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions) 
         Column(Modifier.fillMaxSize()) {
             ScreenTitle("Search", null)
             Row(
-                Modifier.padding(horizontal = d.edge).fillMaxWidth().height(48.dp).clip(CircleShape).background(Palette.Reed).padding(horizontal = 16.dp),
+                Modifier.padding(horizontal = d.edge).fillMaxWidth().height(48.dp).clip(CircleShape).background(Palette.Reed).padding(start = 16.dp, end = if (canSpeak) 4.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Filled.Search, Palette.Mist, size = 20.dp)
@@ -415,6 +516,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions) 
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (canSpeak) RoundIconButton(Glyphs.Mic, "Say a channel name", speak, size = 40.dp)
             }
             Spacer(Modifier.height(10.dp))
             body(Modifier.fillMaxSize())
@@ -467,49 +569,6 @@ private fun KeyCap(label: String, modifier: Modifier, onClick: () -> Unit) {
 }
 
 // -------------------------------------------------------------- settings
-
-@Composable
-fun SettingsScreen(state: RepoState, actions: Actions) {
-    val d = LocalDimens.current
-    val catalog = state.catalog
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Settings", null)
-        Column(Modifier.padding(start = contentStart(), end = d.edge).widthIn(max = 560.dp)) {
-            Txt("Channel list", style = Type.title)
-            Spacer(Modifier.height(6.dp))
-            Txt(
-                "Channels and their links come from the public iptv-org list. The app checks it every few hours while it is open, " +
-                    "so anything added, repaired or removed there changes here too.",
-                color = Palette.Mist,
-            )
-            Spacer(Modifier.height(14.dp))
-            if (catalog != null) {
-                Txt("${formatCount(catalog.channels.size)}, last checked ${formatWhen(catalog.updatedAt)}")
-            }
-            if (state.error != null) {
-                Spacer(Modifier.height(6.dp))
-                Txt(state.error, color = Palette.Chethi)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PillButton(if (state.refreshing) "Checking" else "Check for changes now", onClick = { if (!state.refreshing) actions.refresh() }, icon = Icons.Filled.Refresh)
-                if (state.refreshing) {
-                    Spacer(Modifier.width(14.dp))
-                    Spinner(size = 22.dp)
-                }
-            }
-            Spacer(Modifier.height(30.dp))
-            Txt("Good to know", style = Type.title)
-            Spacer(Modifier.height(6.dp))
-            Txt(
-                (if (d.isTv) "Hold OK on a channel to add it to Favourites. While watching, press Up or Down to change channel and OK for the channel list. "
-                else "Touch and hold a channel to add it to Favourites. While watching, tap the picture for the channel list. ") +
-                    "Streams are run by the broadcasters, so some will be offline or limited to their own country at times.",
-                color = Palette.Mist,
-            )
-        }
-    }
-}
 
 fun formatWhen(time: Long): String {
     val minutes = (System.currentTimeMillis() - time) / 60_000

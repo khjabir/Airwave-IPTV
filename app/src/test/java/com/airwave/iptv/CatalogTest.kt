@@ -1,5 +1,7 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Taste
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airwave.iptv.data.CatalogBuilder
@@ -70,11 +72,67 @@ class CatalogTest {
         assertNull(named("9XM").streams.single().userAgent)
     }
 
-    @Test fun `adult channels are left out and unmatched streams are kept`() {
-        assertTrue(channels.none { it.name == "Night Owl" })
-        val village = named("Village Cable")
+    @Test fun `nothing in the downloads is left out`() {
+        val village = named("Village Cable") // a stream no channel claims
         assertEquals(2, village.streams.size)
         assertEquals("t:village cable", village.id)
+        val only = named("Only In Streams") // a channel the playlist skips but the stream file carries
+        assertEquals("OnlyStreams.az@SD", only.id); assertEquals("AZ", only.country); assertEquals(2, only.streams.size)
+        assertTrue(named("Night Owl").adult)
+    }
+
+    @Test fun `adult channels sit apart in their own category`() {
+        val night = named("Night Owl")
+        val catalog = CatalogBuilder.organize(channels, 0)
+        assertEquals(listOf(night), catalog.adult)
+        assertTrue("not in the main list, so not in All channels or search", catalog.channels.none { it.adult })
+        assertTrue(catalog.search("night").isEmpty())
+        assertTrue((catalog.home + catalog.languages + catalog.countries).flatMap { it.channels }.none { it.adult })
+        val last = catalog.categories.last()
+        assertEquals(CatalogBuilder.ADULT_KEY, last.key); assertEquals("Adult (18+)", last.title); assertTrue(last.adult)
+        assertEquals(listOf("Night Owl"), last.channels.map { it.name })
+        assertTrue(catalog.categories.dropLast(1).none { it.adult || it.channels.any { c -> c.adult } })
+        assertNotNull("still found by id, for a link straight to it", catalog.channel(night.id))
+
+        // a channel iptv-org marks as adult by id goes there too, whatever category it carried
+        val marked = CatalogBuilder.organize(CatalogBuilder.applyExtras(channels, Extras(emptyList(), emptySet(), adult = setOf("9XM.in"))), 0)
+        assertEquals(listOf("9XM", "Night Owl"), marked.adult.map { it.name })
+        assertTrue(marked.group("cat:Music")!!.channels.none { it.name == "9XM" })
+        assertTrue(Extras.parse("""{"adult":["9XM.in"," "]}""").adult == setOf("9XM.in"))
+
+        // hiding the category in Settings removes it altogether
+        val hidden = CatalogBuilder.organize(channels, 0, Taste(hiddenCategories = setOf(Channel.ADULT)))
+        assertTrue(hidden.adult.isEmpty() && hidden.categories.none { it.adult })
+    }
+
+    @Test fun `home follows the chosen language and country`() {
+        val hindi = CatalogBuilder.organize(channels, 0, Taste(language = "Hindi", country = "IN"))
+        assertEquals("Hindi", hindi.home[0].title); assertEquals("home:lang", hindi.home[0].key)
+        assertEquals(listOf("9XM"), hindi.home[0].channels.map { it.name })
+        assertEquals("Hindi news", hindi.home[1].title)
+        assertEquals("Hindi", hindi.languages.first().title)
+        assertEquals("Hindi speakers first in mixed lists", "Aaj Tak", hindi.group("cat:News")!!.channels.first().name)
+
+        val britain = CatalogBuilder.organize(channels, 0, Taste(language = null, country = "GB"))
+        assertEquals("from United Kingdom", britain.home.first().section)
+        assertEquals("United Kingdom", britain.countries.first().title)
+        assertTrue("Indian channels are now part of the world", britain.home.filter { it.section == CatalogBuilder.SECTION_WORLD }.flatMap { it.channels }.any { it.country == "IN" })
+
+        val nowhere = CatalogBuilder.organize(channels, 0, Taste(language = null, country = null))
+        assertTrue(nowhere.home.all { it.section == null } && nowhere.home.first().key.startsWith("home:cat:"))
+        assertEquals("every channel is still on Home", nowhere.channels.toSet(), nowhere.home.flatMap { it.channels }.toSet())
+    }
+
+    @Test fun `hidden channels and categories are left out everywhere`() {
+        val asianet = named("Asianet Movies")
+        val catalog = CatalogBuilder.organize(channels, 0, Taste(hiddenChannels = setOf(asianet.id), hiddenCategories = setOf("News", Taste.NO_CATEGORY)))
+        assertTrue(catalog.channels.none { it.id == asianet.id })
+        assertNull(catalog.channel(asianet.id))
+        assertNull(catalog.group("cat:News"))
+        assertTrue(catalog.home.none { it.title.contains("news", ignoreCase = true) })
+        assertTrue("a channel filed only under a hidden category goes", catalog.channels.none { it.name == "Aaj Tak" || it.name == "Village Cable" })
+        assertTrue("one with another category stays", CatalogBuilder.organize(channels, 0, Taste(hiddenCategories = setOf("General"))).channels.any { it.name == "Sun TV" })
+        assertEquals(listOf("Movies", "Music", "Entertainment", "Classic", "News", "General"), CatalogBuilder.categoriesIn(channels))
     }
 
     @Test fun `home opens on Malayalam entertainment then India then the world`() {
@@ -83,7 +141,7 @@ class CatalogTest {
         assertEquals("Malayalam", home[0].title)
         assertEquals(listOf("Asianet Movies", "Mazhavil Manorama HD", "Raj Musix Malayalam"), home[0].channels.map { it.name })
         assertEquals("Malayalam news", home[1].title)
-        val firstIndia = home.indexOfFirst { it.section == CatalogBuilder.SECTION_INDIA }
+        val firstIndia = home.indexOfFirst { it.section == "from India" }
         val firstWorld = home.indexOfFirst { it.section == CatalogBuilder.SECTION_WORLD }
         assertTrue(firstIndia in 1 until firstWorld)
         assertTrue(home.filter { it.section == CatalogBuilder.SECTION_WORLD }.flatMap { it.channels }.none { it.country == "IN" })
@@ -92,7 +150,7 @@ class CatalogTest {
 
     @Test fun `browse lists everything with India first`() {
         val catalog = CatalogBuilder.organize(channels, 0)
-        assertEquals(channels.size, catalog.channels.size)
+        assertEquals(channels.size, catalog.channels.size + catalog.adult.size)
         assertEquals("Malayalam", catalog.languages.first().title)
         assertEquals("India", catalog.countries.first().title)
         val news = catalog.group("cat:News")!!.channels.map { it.name }

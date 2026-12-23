@@ -21,7 +21,12 @@ class ExtraChannel(
  * Your own additions on top of the iptv-org list: extra links for a channel, a Watch on YouTube
  * button, whole new channels, and channels to hide. Edited in app/src/main/assets/extra_channels.json.
  */
-class Extras(val channels: List<ExtraChannel>, val hidden: Set<String>) {
+class Extras(
+    val channels: List<ExtraChannel>,
+    val hidden: Set<String>,
+    /** Channel ids iptv-org marks as for adults. They go to the Adult category, whatever else they are filed under. */
+    val adult: Set<String> = emptySet(),
+) {
 
     companion object {
         val NONE = Extras(emptyList(), emptySet())
@@ -57,7 +62,7 @@ class Extras(val channels: List<ExtraChannel>, val hidden: Set<String>) {
                     youtube = o.text("youtube"),
                 )
             }
-            return Extras(channels, root.optJSONArray("hidden").strings().toSet())
+            return Extras(channels, root.optJSONArray("hidden").strings().toSet(), root.optJSONArray("adult").strings().toSet())
         }
 
         private fun JSONObject.text(key: String): String? = optString(key, "").trim().ifEmpty { null }

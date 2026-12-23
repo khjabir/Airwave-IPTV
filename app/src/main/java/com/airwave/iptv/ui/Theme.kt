@@ -1,5 +1,11 @@
 package com.airwave.iptv.ui
 
+import com.airwave.iptv.data.UserStore
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.MutableState
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -79,6 +85,15 @@ val LocalContentStart = staticCompositionLocalOf<Dp?> { null }
 @Composable
 fun contentStart(): Dp = LocalContentStart.current ?: LocalDimens.current.edge
 
+/** Channels that did not play on this device lately; their cards are drawn dimmed. */
+val LocalBroken = compositionLocalOf<Set<String>> { emptySet() }
+
+/**
+ * A screen that has something of its own to step back out of (a list of choices, arranging
+ * favourites) puts the way out here; the main screen's Back uses it before its own.
+ */
+val LocalScreenBack = compositionLocalOf<MutableState<(() -> Unit)?>> { mutableStateOf(null) }
+
 fun isTelevision(context: Context, configuration: Configuration): Boolean {
     val mode = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
     return mode == Configuration.UI_MODE_TYPE_TELEVISION ||
@@ -90,5 +105,6 @@ fun AirwaveTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val dimens = remember(configuration) { if (isTelevision(context, configuration)) TvDimens else PhoneDimens }
-    CompositionLocalProvider(LocalDimens provides dimens, content = content)
+    val broken by UserStore.broken.collectAsState()
+    CompositionLocalProvider(LocalDimens provides dimens, LocalBroken provides broken, content = content)
 }

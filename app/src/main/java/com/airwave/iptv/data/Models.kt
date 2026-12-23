@@ -30,6 +30,12 @@ class Channel(
 ) {
     val searchKey: String = name.lowercase(Locale.ROOT)
 
+    /** For viewers aged 18 or over. Listed only in the Adult category, behind its warning. */
+    val adult: Boolean = categories.any { it.equals(ADULT, ignoreCase = true) }
+
+    /** This channel marked as adult, whatever its categories said. */
+    fun asAdult() = if (adult) this else Channel(id, name, logo, country, listOf(ADULT), languages, geoBlocked, partTime, streams, youtube)
+
     /** This channel with an extra_channels.json entry laid over it. The entry's links go first. */
     fun amended(extra: ExtraChannel) = Channel(
         id = id,
@@ -46,6 +52,29 @@ class Channel(
 
     override fun equals(other: Any?) = other is Channel && other.id == id
     override fun hashCode() = id.hashCode()
+
+    companion object {
+        /** iptv-org's name for the adult category. */
+        const val ADULT = "XXX"
+    }
+}
+
+/**
+ * What this viewer wants the catalogue built around: the language and country Home opens on,
+ * and what to leave out. The defaults are the project's own: Malayalam and India.
+ */
+data class Taste(
+    /** A language name as the list spells it ("Malayalam"), or null for no language rows. */
+    val language: String? = CatalogBuilder.MALAYALAM,
+    /** An ISO country code ("IN"), or null for no country rows. */
+    val country: String? = CatalogBuilder.INDIA,
+    val hiddenChannels: Set<String> = emptySet(),
+    /** Category names as the list spells them; [NO_CATEGORY] stands for channels without one. */
+    val hiddenCategories: Set<String> = emptySet(),
+) {
+    companion object {
+        const val NO_CATEGORY = ""
+    }
 }
 
 /** A titled list of channels: a home row, a category, a language or a country. */
@@ -60,6 +89,8 @@ class ChannelGroup(
     val section: String? = null,
     /** Home only: how many channels the row shows before "See all". */
     val preview: Int = 24,
+    /** For viewers aged 18 or over: opening it asks first. */
+    val adult: Boolean = false,
 )
 
 @Immutable
@@ -70,8 +101,11 @@ class Catalog(
     val languages: List<ChannelGroup>,
     val countries: List<ChannelGroup>,
     val updatedAt: Long,
+    /** Adult channels. Kept apart: they are in no row, no search and no other list. */
+    val adult: List<Channel> = emptyList(),
+    val taste: Taste = Taste(),
 ) {
-    private val byId: Map<String, Channel> = channels.associateBy { it.id }
+    private val byId: Map<String, Channel> = (channels + adult).associateBy { it.id }
     private val groups: Map<String, ChannelGroup> =
         (home + categories + languages + countries).associateBy { it.key }
 

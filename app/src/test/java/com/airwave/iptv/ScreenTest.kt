@@ -1,6 +1,27 @@
 package com.airwave.iptv
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import com.airwave.iptv.data.CatalogBuilder
 import android.app.Application
+import org.robolectric.Shadows.shadowOf
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import com.airwave.iptv.ui.UpdatePrompt
+import com.airwave.iptv.player.ScreenFinder
+import com.airwave.iptv.player.RemoteState
+import com.airwave.iptv.player.RemoteScreen
+import com.airwave.iptv.data.Update
+import com.airwave.iptv.data.Install
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import android.speech.RecognizerIntent
+import android.content.pm.ResolveInfo
+import android.content.pm.ActivityInfo
+import android.content.Intent
 import android.content.Context
 import android.media.AudioManager
 import android.view.KeyEvent
@@ -82,7 +103,7 @@ class ScreenTest {
 
     @Before fun setUp() {
         TestData.installLocalLogos(ApplicationProvider.getApplicationContext())
-        UserStore.init(ApplicationProvider.getApplicationContext())
+        UserStore.reload(ApplicationProvider.getApplicationContext()) // every test starts with nothing chosen
     }
 
     private fun show(remote: Boolean, content: @Composable () -> Unit) {
@@ -95,7 +116,7 @@ class ScreenTest {
     }
 
     private fun main(remote: Boolean, favourites: List<String> = emptyList(), recents: List<String> = emptyList()) =
-        show(remote) { MainContent(RepoState(catalog), favourites, recents, actions) }
+        show(remote) { MainContent(RepoState(catalog, categories = CatalogBuilder.categoriesIn(catalog.channels)), favourites, recents, actions) }
 
     /** Lets logos decode and focus animations finish. */
     private fun settle() {
@@ -231,7 +252,7 @@ class ScreenTest {
 
     @Test @Config(qualifiers = TV)
     fun `tv channel list`() {
-        val group = catalog.home.first { it.key == "home:in-movies" }
+        val group = catalog.home.first { it.key == "home:country-movies" }
         show(remote = true) { GridContent(group, emptySet(), actions, onBack = {}) }
         assertEquals(group.channels[0].name, focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -282,7 +303,142 @@ class ScreenTest {
         session.close()
     }
 
+    @Test @Config(qualifiers = TV)
+    fun `tv settings pages open, choose and step back`() {
+        main(remote = true)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        assertEquals("Settings", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Check for changes now", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Language on top", focusedLabel())
+        shot("tv_settings_home")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("the list opens on the current choice", "Malayalam", focusedLabel())
+        shot("tv_settings_language")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        val other = focusedLabel()!!
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(other, UserStore.taste.value.language)
+        assertEquals("choosing returns to Settings, on the same line", "Language on top", focusedLabel())
+
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Country", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("opens on India, got ${focusedLabel()}", focusedLabel()!!.endsWith("India"))
+        key(KeyEvent.KEYCODE_BACK)
+        assertEquals("Back leaves the list without changing anything", "Country", focusedLabel())
+        assertEquals("IN", UserStore.taste.value.country)
+
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Categories", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        val category = focusedLabel()!!
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("OK hides a category and stays in the list", 1, UserStore.hiddenCategories.value.size)
+        assertEquals(category, focusedLabel())
+        shot("tv_settings_categories")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("OK again shows it", UserStore.hiddenCategories.value.isEmpty())
+        key(KeyEvent.KEYCODE_BACK)
+        assertEquals("Categories", focusedLabel())
+
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Hide them instead", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(UserStore.hideBroken.value)
+        key(KeyEvent.KEYCODE_BACK)
+        assertEquals("with no list open, Back goes to the menu as before", "Settings", focusedLabel())
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `tv favourites can be put in order`() {
+        val chosen = catalog.channels.take(4)
+        val ids = chosen.map { it.id }
+        ids.reversed().forEach { UserStore.toggleFavourite(it) }
+        assertEquals(ids, UserStore.favourites.value)
+        show(remote = true) {
+            val favs by UserStore.favourites.collectAsState()
+            MainContent(RepoState(catalog), favs, emptyList(), actions)
+        }
+        key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Favourites", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Right from the menu goes to the channels", chosen[0].name, focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("Change the order", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals(chosen[0].name, focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("picking up a channel does not play it", 0, played.size)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Right carries it along", listOf(ids[1], ids[2], ids[0], ids[3]), UserStore.favourites.value)
+        assertEquals("and the highlight stays on it", chosen[0].name, focusedLabel())
+        shot("tv_favourites_arrange")
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(ids[1], ids[0], ids[2], ids[3]), UserStore.favourites.value)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("once put down, the arrows move the highlight again", listOf(ids[1], ids[0], ids[2], ids[3]), UserStore.favourites.value)
+        assertEquals(chosen[2].name, focusedLabel())
+        key(KeyEvent.KEYCODE_BACK)
+        assertEquals("Back ends arranging and the highlight goes to its button", "Change the order", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("out of arranging, OK plays", 1, played.size)
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `the adult list asks first and starts on the way out`() {
+        var accepted = 0; var left = 0
+        show(remote = true) { com.airwave.iptv.AdultWarning(onAccept = { accepted++ }, onBack = { left++ }) }
+        assertEquals("Go back", focusedLabel())
+        shot("tv_adult_warning")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, left); assertEquals(0, accepted)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("I am 18 or over: show the list", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, accepted)
+    }
+
     // ------------------------------------------------------------- phone
+
+    @Test @Config(qualifiers = PHONE)
+    fun `phone settings and arranging favourites by touch`() {
+        val chosen = catalog.channels.take(3)
+        val ids = chosen.map { it.id }
+        ids.reversed().forEach { UserStore.toggleFavourite(it) }
+        UserStore.addRecent(chosen[1].id)
+        UserStore.markFailed(chosen[2].id)
+        show(remote = false) {
+            val favs by UserStore.favourites.collectAsState()
+            val recents by UserStore.recents.collectAsState()
+            MainContent(RepoState(catalog, categories = CatalogBuilder.categoriesIn(catalog.channels)), favs, recents, actions)
+        }
+        shot("phone_home_with_a_faint_channel")
+        rule.onNodeWithContentDescription("Favourites").performClick(); settle()
+        rule.onNodeWithContentDescription("Change the order").performClick(); settle()
+        fun tap(i: Int) { rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(chosen[i].name))).onFirst().performClick(); settle() }
+        tap(0); tap(2)
+        assertEquals("tap one, then tap where it goes", listOf(ids[1], ids[2], ids[0]), UserStore.favourites.value)
+        assertEquals(0, played.size)
+        rule.onNodeWithContentDescription("Done").performClick(); settle()
+
+        rule.onNodeWithContentDescription("Settings").performClick(); settle()
+        shot("phone_settings")
+        rule.onNodeWithContentDescription("Clear the list").performScrollTo().performClick(); settle()
+        assertTrue(UserStore.recents.value.isEmpty())
+        rule.onNodeWithContentDescription("Forget them").performScrollTo().performClick(); settle()
+        assertTrue(UserStore.broken.value.isEmpty())
+        rule.onNodeWithContentDescription("When you leave").performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription("Keep the sound").performClick(); settle()
+        assertEquals(com.airwave.iptv.data.Leave.Sound, UserStore.leave.value)
+        rule.onNodeWithContentDescription("Country").performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription("None").performClick(); settle()
+        assertEquals(null, UserStore.taste.value.country)
+    }
 
     @Test @Config(qualifiers = PHONE)
     fun `phone screens`() {
@@ -470,5 +626,176 @@ class ScreenTest {
         assertTrue(!session.locked)
         rule.runOnUiThread { session.sleepIn(null); session.choose(Aspect.Fit) }
         session.close()
+    }
+
+    // ------------------------------------------- outside requests, updates
+
+    private fun mainAsked(ask: Ask, remote: Boolean = true, favourites: List<String> = emptyList(), done: () -> Unit = {}) =
+        show(remote) { MainContent(RepoState(catalog, categories = CatalogBuilder.categoriesIn(catalog.channels)), favourites, emptyList(), actions, ask, done) }
+
+    @Test @Config(qualifiers = TV)
+    fun `a spoken request plays the channel it names`() {
+        var answered = 0
+        mainAsked(Ask.Find("Play Sun TV on Airwave")) { answered++ }
+        assertEquals(1, played.size)
+        assertEquals("Sun TV", played[0].first[played[0].second].name)
+        assertEquals(1, answered)
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `a spoken request that several channels fit opens Search with the words`() {
+        mainAsked(Ask.Find("watch news"))
+        assertTrue("nothing plays by guesswork", played.isEmpty())
+        assertEquals("the Search title and its menu entry", 2, rule.onAllNodesWithText("Search").fetchSemanticsNodes().size)
+        rule.onNodeWithText("news").assertIsDisplayed()
+        rule.onNodeWithText("Manorama News").assertIsDisplayed()
+        shot("tv_search_spoken")
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `a card on the TV home screen opens its channel, with the favourites to zap through`() {
+        val favourites = firstRow.take(3).map { it.id }
+        mainAsked(Ask.Watch(favourites[1]), favourites = favourites)
+        assertEquals(1, played.size)
+        assertEquals(favourites, played[0].first.map { it.id })
+        assertEquals(1, played[0].second)
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `adult channels are not opened by a link`() {
+        mainAsked(Ask.Watch(catalog.adult.first().id))
+        assertTrue(played.isEmpty())
+    }
+
+    @Test @Config(qualifiers = TV)
+    fun `the offer of a new version, on a television`() {
+        var downloads = 0; var later = 0
+        val update = Update("1.4", "https://example.org/AirwaveIPTV-1.4.apk", 4_300_000)
+        var state by mutableStateOf<Install>(Install.Idle)
+        show(remote = true) { UpdatePrompt(update, "1.3", state, onDownload = { downloads++ }, onLater = { later++ }) }
+        rule.onNodeWithText("Airwave 1.4 is ready").assertIsDisplayed()
+        assertEquals("the highlight starts on the download", "Download and install", focusedLabel())
+        shot("tv_update")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, downloads)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Not now", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, later)
+        state = Install.Downloading(42); settle()
+        rule.onNodeWithText("Downloading: 42%").assertIsDisplayed()
+        assertEquals("while it downloads there is only Close", "Close", focusedLabel())
+        state = Install.Failed("The download answered 404"); settle()
+        rule.onNodeWithText("That didn't work. The download answered 404.").assertIsDisplayed()
+        rule.onNodeWithText("Download again").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun `the offer of a new version, on a phone, and the Settings line`() {
+        val update = Update("1.4", "https://example.org/AirwaveIPTV-1.4.apk", 4_300_000)
+        show(remote = false) { UpdatePrompt(update, "1.3", Install.Idle, onDownload = {}, onLater = {}) }
+        rule.onNodeWithText("Download and install").assertIsDisplayed()
+        rule.onNodeWithText("Not now").assertIsDisplayed()
+        shot("phone_update")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun `Settings shows the installed version`() {
+        main(remote = false)
+        rule.onNodeWithText("Settings").performClick(); settle()
+        rule.onNodeWithText("Version").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun `the microphone appears in Search when the phone can listen`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        main(remote = false)
+        rule.onNodeWithText("Search").performClick(); settle()
+        assertEquals("no recogniser, no button", 0, rule.onAllNodesWithContentDescription("Say a channel name").fetchSemanticsNodes().size)
+        shadowOf(context.packageManager).addResolveInfoForIntent(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+            ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "voice.example"; name = "Listen" } },
+        )
+        rule.onNodeWithText("Home").performClick(); settle()
+        rule.onNodeWithText("Search").performClick(); settle()
+        rule.onNodeWithContentDescription("Say a channel name").assertIsDisplayed()
+        shot("phone_search_mic")
+    }
+
+    // --------------------------------- background sound, casting, small windows
+
+    private class Tv(override val name: String) : RemoteScreen {
+        var tell: ((RemoteState) -> Unit)? = null
+        override fun play(channel: Channel, stream: com.airwave.iptv.data.Stream, mime: String?, onState: (RemoteState) -> Unit) { tell = onState }
+        override fun setPaused(paused: Boolean) = Unit
+        override fun setMuted(muted: Boolean) = Unit
+        override fun stop() = Unit
+    }
+
+    private class Finder : ScreenFinder {
+        override var screens by mutableStateOf<List<RemoteScreen>>(emptyList())
+        var looking = false
+        override fun look(on: Boolean) { looking = on }
+    }
+
+    @Test @Config(qualifiers = PHONE_LAND)
+    fun `phone options offer background sound and casting`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val session = PlayerSession(context, firstRow, 0, ranker = { it.streams })
+        val finder = Finder()
+        var background = 0
+        show(remote = false) { PlayerScreen(session, onExit = {}, onBackground = { background++ }, finder = finder) }
+        rule.runOnUiThread { session.openMenu() }; settle()
+        rule.onNodeWithText("Listen in the background").performScrollTo().assertIsDisplayed()
+        shot("phone_player_options_more")
+        rule.onNodeWithText("Listen in the background").performClick(); settle()
+        assertEquals(1, background)
+
+        rule.onNodeWithText("Cast to a TV").performScrollTo().performClick(); settle()
+        assertEquals(Menu.Cast, session.menu)
+        assertTrue("opening the list starts the search for TVs", finder.looking)
+        rule.onNodeWithText("This device").assertIsDisplayed()
+        rule.onNodeWithText("Looking for a Chromecast, or a TV with Chromecast built in, on this Wi-Fi.").assertIsDisplayed()
+        val tv = Tv("Living room TV")
+        rule.runOnUiThread { finder.screens = listOf(tv) }; settle()
+        shot("phone_player_cast_list")
+        rule.onNodeWithText("Living room TV").performClick(); settle()
+        assertSame("the channel goes to the TV", tv, session.remote)
+        assertEquals("and the menu returns to its first page", Menu.Main, session.menu)
+        rule.runOnUiThread { tv.tell?.invoke(RemoteState.Playing); session.closeMenu() }; settle()
+        assertFalse("with the list closed, the search stops", finder.looking)
+        rule.onNodeWithText("Playing on Living room TV").assertIsDisplayed()
+        shot("phone_player_casting")
+        rule.runOnUiThread { session.openMenu() }; settle()
+        assertEquals("background sound is not offered while the TV is doing the playing", 0, rule.onAllNodesWithText("Listen in the background").fetchSemanticsNodes().size)
+        rule.onNodeWithText("Cast to a TV").performScrollTo().performClick(); settle()
+        rule.onNodeWithText("This device").performClick(); settle()
+        assertNull("This device takes the channel back", session.remote)
+        rule.runOnUiThread { session.close() }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h420dp-port-xxhdpi")
+    fun `in half a split screen the player keeps its controls within reach`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val session = PlayerSession(context, firstRow, 0, ranker = { emptyList() })
+        show(remote = false) { PlayerScreen(session, onExit = {}) }
+        rule.onNodeWithTag("picture").performTouchInput { click(Offset(width * 0.5f, height * 0.3f)) }; settle()
+        assertTrue(session.panelVisible)
+        for (label in listOf("Back", "Options", "Turn sound off")) rule.onNodeWithContentDescription(label).assertIsDisplayed()
+        shot("split_player_panel")
+        rule.onNodeWithContentDescription("Options").performClick(); settle()
+        rule.onNodeWithText("Sleep timer").assertIsDisplayed()
+        shot("split_player_options")
+        rule.runOnUiThread { session.close() }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h420dp-port-xxhdpi")
+    fun `in half a split screen the channel lists still work`() {
+        main(remote = false)
+        rule.onNodeWithText(firstRow[0].name).assertIsDisplayed()
+        shot("split_home")
+        rule.onNodeWithText("Settings").performClick(); settle()
+        rule.onNodeWithText("Language on top").performScrollTo().assertIsDisplayed()
+        shot("split_settings")
     }
 }

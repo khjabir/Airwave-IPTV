@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -68,6 +69,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -116,18 +118,30 @@ private const val SWIPE_FRACTION = 0.18f
  * sideways changes channel. On a television the remote does all of it (see [PlayerSession.onKey]).
  *
  * @param onPip moves the picture into a small floating window, or null where the device can't
+ * @param onBackground leaves the app with the sound still playing, or null where that isn't offered
+ * @param finder looks for TVs to cast to, or null where the device can't cast
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(session: PlayerSession, onExit: () -> Unit, onPip: (() -> Unit)? = null) {
+fun PlayerScreen(
+    session: PlayerSession,
+    onExit: () -> Unit,
+    onPip: (() -> Unit)? = null,
+    onBackground: (() -> Unit)? = null,
+    finder: ScreenFinder? = null,
+) {
     val d = LocalDimens.current
     val context = LocalContext.current
     val favouriteIds by UserStore.favourites.collectAsStateWithLifecycle()
     val channel = session.channel
     val favourite = channel.id in favouriteIds
     val toggleFavourite = {
-        val added = UserStore.toggleFavourite(session.channel.id)
-        Toast.makeText(context, if (added) "Added to Favourites" else "Removed from Favourites", Toast.LENGTH_SHORT).show()
+        if (session.channel.adult) {
+            Toast.makeText(context, "Adult channels are kept out of Favourites", Toast.LENGTH_SHORT).show()
+        } else {
+            val added = UserStore.toggleFavourite(session.channel.id)
+            Toast.makeText(context, if (added) "Added to Favourites" else "Removed from Favourites", Toast.LENGTH_SHORT).show()
+        }
         session.touch()
     }
     val levels = remember { Levels(context) }
@@ -170,9 +184,13 @@ fun PlayerScreen(session: PlayerSession, onExit: () -> Unit, onPip: (() -> Unit)
         )
 
         val quiet = !session.panelVisible && session.menu == null
-        if (session.status == Status.Playing && !session.hasPicture) SoundOnly(channel, Modifier.align(Alignment.Center))
-        if (session.status == Status.Loading && !session.paused && (d.isTv || !session.panelVisible)) Spinner(Modifier.align(Alignment.Center), size = 44.dp)
-        if (session.paused && session.status != Status.Failed && quiet && !session.locked) Paused(d.isTv, Modifier.align(Alignment.Center))
+        val elsewhere = session.remote
+        if (elsewhere != null && session.status != Status.Failed && quiet) SoundOnly(channel, Modifier.align(Alignment.Center), note = "Playing on ${elsewhere.name}")
+        if (elsewhere == null && session.status == Status.Playing && !session.hasPicture) SoundOnly(channel, Modifier.align(Alignment.Center))
+        if (session.status == Status.Loading && !session.paused && (d.isTv || !session.panelVisible)) {
+            Spinner(if (elsewhere == null) Modifier.align(Alignment.Center) else Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp), size = 44.dp)
+        }
+        if (session.paused && session.status != Status.Failed && quiet && !session.locked && elsewhere == null) Paused(d.isTv, Modifier.align(Alignment.Center))
         if (session.status == Status.Failed && quiet) {
             Failed(channel, canZap = session.queue.size > 1, onRetry = session::retry, onNext = { session.zap(1) }, modifier = Modifier.align(Alignment.Center))
         }
@@ -186,7 +204,7 @@ fun PlayerScreen(session: PlayerSession, onExit: () -> Unit, onPip: (() -> Unit)
         AnimatedVisibility(session.panelVisible, enter = fadeIn(), exit = fadeOut()) {
             Panel(session, favourite, toggleFavourite, onExit, onPip)
         }
-        AnimatedVisibility(session.menu != null, enter = fadeIn(), exit = fadeOut()) { OptionsMenu(session) }
+        AnimatedVisibility(session.menu != null, enter = fadeIn(), exit = fadeOut()) { OptionsMenu(session, onBackground, finder) }
 
         // Top centre, clear of fingers and of the spinner: the way out of a lock, what a swipe is doing, short notes.
         Column(
@@ -362,9 +380,13 @@ private val Glass = Color(0xD90E2528)
 @Composable
 private fun NowPlaying(session: PlayerSession, modifier: Modifier = Modifier) {
     val channel = session.channel
+    // Half a split screen: the name matters more than the logo, which the strip below shows anyway.
+    val narrow = LocalConfiguration.current.screenWidthDp < 480
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        LogoPlate(channel, Modifier.size(width = 112.dp, height = 63.dp).clip(RoundedCornerShape(10.dp)))
-        Spacer(Modifier.width(16.dp))
+        if (!narrow) {
+            LogoPlate(channel, Modifier.size(width = 112.dp, height = 63.dp).clip(RoundedCornerShape(10.dp)))
+            Spacer(Modifier.width(16.dp))
+        }
         Column(Modifier.weight(1f, fill = false)) {
             Txt(channel.name, style = Type.heading, maxLines = 1)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -486,7 +508,7 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
                             favourite = channel.id in favouriteIds,
                             nowPlaying = i == session.index,
                             onClick = { session.select(i); session.hidePanel() },
-                            onLongClick = { UserStore.toggleFavourite(channel.id); session.touch() },
+                            onLongClick = { if (!channel.adult) UserStore.toggleFavourite(channel.id); session.touch() },
                             onFocus = session::touch,
                             modifier = Modifier.width(if (d.isTv) 132.dp else 116.dp).then(if (i == session.index) Modifier.focusRequester(current) else Modifier),
                         )
@@ -510,7 +532,7 @@ private class Item(val title: String, val value: String? = null, val selected: B
 
 /** Picture size, quality, languages and the sleep timer, in a sheet down the right-hand side. */
 @Composable
-private fun OptionsMenu(session: PlayerSession) {
+private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, finder: ScreenFinder?) {
     val d = LocalDimens.current
     val page = session.menu ?: return
     val start = remember { FocusRequester() }
@@ -518,6 +540,7 @@ private fun OptionsMenu(session: PlayerSession) {
 
     val title: String
     val items: List<Item>
+    var note: String? = null
     when (page) {
         Menu.Main -> {
             title = "Options"
@@ -533,6 +556,12 @@ private fun OptionsMenu(session: PlayerSession) {
                     add(Item("Subtitles", session.subtitle?.let { session.subtitleTracks.getOrNull(it)?.label } ?: "Off", page = Menu.Subtitles) { session.openMenu(Menu.Subtitles) })
                 }
                 add(Item("Sleep timer", session.sleepMinutesLeft()?.let { "$it min left" } ?: "Off", page = Menu.Sleep) { session.openMenu(Menu.Sleep) })
+                val elsewhere = session.remote
+                if (finder != null) add(Item("Cast to a TV", elsewhere?.let { "Playing on ${it.name}" } ?: "Chromecast, or a TV with it built in", page = Menu.Cast) { session.openMenu(Menu.Cast) })
+                if (onBackground != null && elsewhere == null && session.status != Status.Failed) {
+                    add(Item("Listen in the background", "Sound only. Carries on with the screen off or in other apps.") { onBackground() })
+                }
+                add(Item("Hide this channel", "Takes it out of every list. Settings can bring it back.") { session.hideChannel() })
             }
         }
         Menu.Picture -> {
@@ -559,6 +588,21 @@ private fun OptionsMenu(session: PlayerSession) {
             items = listOf(Item("Off", null, !on, onClick = choose { session.sleepIn(null) })) +
                 listOf(15, 30, 60, 90).map { m -> Item("$m minutes", null, false, onClick = choose { session.sleepIn(m) }) }
         }
+        Menu.Cast -> {
+            title = "Cast to a TV"
+            val now = session.remote
+            val found = finder?.screens.orEmpty()
+            items = buildList {
+                add(Item("This device", if (now == null) null else "Stop casting and watch here", now == null, onClick = choose { session.playOn(null) }))
+                for (screen in found) add(Item(screen.name, if (now === screen) "Playing there now" else null, now === screen, onClick = choose { session.playOn(screen) }))
+            }
+            note = if (found.isEmpty()) "Looking for a Chromecast, or a TV with Chromecast built in, on this Wi-Fi."
+            else "The TV fetches the channel itself. Channels that only play with this app's own headers, or that refuse web players, won't start there."
+        }
+    }
+    if (finder != null) DisposableEffect(page == Menu.Cast) {
+        if (page == Menu.Cast) finder.look(true)
+        onDispose { if (page == Menu.Cast) finder.look(false) }
     }
     val startAt = items.indexOfFirst { it.selected || (it.page != null && it.page == session.menuFrom) }.coerceAtLeast(0)
 
@@ -580,6 +624,7 @@ private fun OptionsMenu(session: PlayerSession) {
             items.forEachIndexed { i, item ->
                 key(page, item.title) { MenuRow(item, tv = d.isTv, onFocus = session::touch, modifier = if (i == startAt) Modifier.focusRequester(start) else Modifier) }
             }
+            note?.let { Txt(it, color = Palette.Mist, style = Type.label, modifier = Modifier.padding(horizontal = if (d.isTv) 28.dp else 22.dp, vertical = 12.dp)) }
         }
     }
     if (d.isTv) LaunchedEffect(page) { start.requestWhenReady() }
@@ -639,11 +684,11 @@ private fun Failed(channel: Channel, canZap: Boolean, onRetry: () -> Unit, onNex
 
 /** Radio-style streams have no picture; show what is playing instead of a black screen. */
 @Composable
-private fun SoundOnly(channel: Channel, modifier: Modifier = Modifier) {
+private fun SoundOnly(channel: Channel, modifier: Modifier = Modifier, note: String = "Sound only") {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         LogoPlate(channel, Modifier.size(width = 240.dp, height = 135.dp).clip(RoundedCornerShape(14.dp)))
         Spacer(Modifier.height(14.dp))
         Txt(channel.name, style = Type.heading, maxLines = 1)
-        Txt("Sound only", color = Palette.Mist)
+        Txt(note, color = Palette.Mist)
     }
 }

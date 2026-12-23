@@ -120,7 +120,9 @@ export class Player {
       const moved = !at || Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) > 6;
       if (!moved) return; // the page shifting under a still pointer is not the viewer asking for the list
       const first = !at; at = { x: e.clientX, y: e.clientY };
-      if (!first && !this.hooks.keysMode() && !this.failed) this.showPanel(false);
+      if (first || this.hooks.keysMode() || this.failed) return;
+      if (this.menu) this.touch(); // on its way to a line of the menu: keep it open
+      else this.showPanel(false);
     });
     this.native = this.video.canPlayType(HLS_TYPE) !== "";
     document.addEventListener("fullscreenchange", () => { this.$("p-full").setAttribute("aria-label", document.fullscreenElement ? "Leave full screen" : "Full screen"); });
@@ -176,6 +178,16 @@ export class Player {
   // -------------------------------------------------------------- actions
 
   zap(delta) { if (this.queue.length > 1) this.select((this.index + delta + this.queue.length) % this.queue.length, true); }
+
+  /** Takes a hidden channel out of the queue, keeping the place of the one that is playing. */
+  drop(channel) {
+    const at = this.queue.indexOf(channel);
+    if (at < 0 || this.queue.length < 2) return;
+    this.queue = this.queue.filter((c) => c !== channel);
+    if (this.index > at) this.index--;
+    if (this.previous != null) this.previous = this.previous === at ? null : this.previous > at ? this.previous - 1 : this.previous;
+    this.buildStrip();
+  }
 
   select(target, debounce = false) {
     if (target < 0 || target >= this.queue.length) return;
@@ -339,6 +351,7 @@ export class Player {
   fail() {
     this.teardown();
     this.failed = true;
+    if (this.hooks.onFailed) this.hooks.onFailed(this.channel); // remembered, so the lists can show it faint
     this.closeMenu();
     this.show("p-wait", false); this.show("p-sound", false); this.show("p-paused", false);
     const c = this.channel;
@@ -627,6 +640,12 @@ export class Player {
       if (subtitles.length) items.push({ title: "Subtitles", value: (subtitles.find((a) => a.on) || subtitles[0]).label, ...page("subtitles") });
       items.push({ title: "Sleep timer", value: this.sleepAt ? `${this.sleepMinutesLeft()} min left` : "Off", ...page("sleep") });
       if (this.canPip()) items.push({ title: "Small window", value: "Keep watching over other pages", pick: () => { this.closeMenu(); this.togglePip(); } });
+      if (this.hooks.hide) items.push({ title: "Hide this channel", value: "Takes it out of every list. Settings can bring it back.", pick: () => {
+        const gone = this.channel;
+        this.closeMenu();
+        if (this.queue.length > 1) { this.zap(1); this.drop(gone); } else this.hooks.requestClose();
+        this.hooks.hide(gone);
+      } });
     } else if (this.menu === "picture") {
       title = "Picture size";
       items = ASPECTS.map((a) => ({ title: a.title, value: a.detail, on: this.aspect === a.id, pick: then(() => this.setAspect(a.id)) }));

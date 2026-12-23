@@ -45,8 +45,12 @@
 
 - **Every channel in the iptv-org list**, more than 13,000 at the time of writing, organised by
   category, language and country, with search.
-- **Malayalam and India first.** Home opens on Malayalam channels, then the rest of India, then
-  the world. Movies, music and entertainment lead every list.
+- **Your language and country first.** Home opens on one language, then one country, then the
+  world. It starts as Malayalam and India; Settings changes both. Movies, music and entertainment
+  lead every list.
+- **Hide what you don't watch.** Whole categories in Settings, a single channel from the player.
+  A channel that failed to play on your device is drawn faint for three days, or left out if you
+  prefer.
 - **Follows the list by itself.** When iptv-org adds, repairs or removes a link, the app picks it
   up within hours. No rebuild, no manual playlist import.
 - **Picks the best link.** Channels often have several stream addresses. The app checks them just
@@ -54,15 +58,24 @@
 - **A real TV interface.** Side menu, rows that remember where you were, a letter grid for search
   that never hides the results, and channel zapping with Up and Down.
 - **A full set of player controls.** Swipe for volume, brightness and the next channel on a phone;
-  number keys, last channel and a sleep timer on a TV; pause, picture size, quality, sound language,
-  subtitles and a small floating window where the device has one.
-- **Favourites and recently watched**, kept on the device.
+  number keys, last channel and a sleep timer on a TV; pause, picture size, quality, sound language
+  and subtitles.
+- **Keeps playing when you leave.** On a phone a channel can carry on in a small window, or as
+  sound only with its controls in the notification and on the lock screen, and it can be cast to
+  a Chromecast. It also works in split screen.
+- **At home on a TV.** Your favourites as a row on the Android TV home screen, and channel names
+  by voice where the remote has a microphone.
+- **Tells you when there is a new version**, and installs it when you agree. An app installed
+  from a file gets no updates from a store.
+- **Favourites and recently watched**, kept on the device. Favourites can be put in your own
+  order, and the recently watched list can be cleared.
 - **Your own additions.** One small file adds a stream, a "Watch on YouTube" button or a channel of
   your own, or hides a channel.
 - **In the browser too.** The same guide runs as a web app with nothing to install, and the
   project deploys as a website with a download page for the Android build.
-- **No account, no ads, no tracking.** The app talks to iptv-org, to the logo hosts and to the
-  stream you are watching, and to nothing else.
+- **No account, no ads, no tracking.** The app talks to iptv-org, to the logo hosts, to the
+  stream you are watching, and to GitHub once a day to look for a new version. The one exception
+  is casting: see [How it works](#how-it-works).
 
 ## Screenshots
 
@@ -136,7 +149,14 @@ tells Vercel to run `node scripts/build-web.mjs` and serve the `public/` folder 
 There are no dependencies to install and no environment variables.
 
 If you fork the project, change the one line in `web/assets/config.js` that names the GitHub
-repository, so the links and the download button point at your fork.
+repository, so the links, the download button and the nightly stream check point at your fork,
+and the `repo` line in `app/src/main/res/values/strings.xml` so the app looks for its updates there.
+
+The nightly stream check runs on GitHub, not on Vercel: it starts by itself once the repository
+has Actions enabled (Settings, Actions, General, "Allow all actions"; and under "Workflow
+permissions", "Read and write permissions"). Run it once by hand from the Actions tab to get the
+first result. The web app works the same without it; it just can't warn about dead channels ahead
+of time.
 
 ### Publishing a new Android build
 
@@ -150,6 +170,11 @@ The **Download for Android** button finds the newest build by itself. Either of 
   SHA-256 checksum.
 
 When both exist, the higher version wins. With neither, the button leads to the Releases page.
+
+The installed app looks in the same two places once a day and offers the newer build to people
+who already have it. Raise `versionCode` and `versionName` in `app/build.gradle.kts` for every
+build you publish, name the file after the version, and sign it with the same key as before:
+Android will not install an update signed with a different one.
 
 ### Run it locally
 
@@ -181,8 +206,35 @@ The Android app has none of these limits, which is why the website offers both.
 | Step back | Back | Back | Esc |
 
 Home shows rows; the last card of a long row opens the full list. Browse lists every category,
-language and country. Settings shows when the list was last checked and has
-"Check for changes now".
+language and country. In the browser, `?` lists every key.
+
+### Settings
+
+| Setting | What it does |
+|---|---|
+| Check for changes now | Asks iptv-org for the list again, without waiting for the next check |
+| Language on top, Country | What Home opens on. Either can be "None" |
+| Categories | Hides whole categories from every list, the Adult category included |
+| Hidden channels | Brings back channels you hid from the player's Options |
+| Hide them instead | Leaves out channels that didn't play, instead of drawing them faint. Favourites always stay |
+| Forget them | Clears the memory of what didn't play |
+| Clear the list | Empties "Watch again" |
+| When you leave (phones) | Small window, keep the sound, or stop: what happens on Home or when the screen goes off |
+| Version (Android) | Shows the installed version and looks for a newer one |
+
+Favourites has "Change the order": pick a channel up, move it, put it down.
+
+### Adult channels
+
+Channels that iptv-org marks as adult are listed in one place only: the last category in Browse,
+"Adult (18+)". Opening it shows a warning first, once each time the app is started. These channels
+never appear on Home, in All channels, in search, in language or country lists, in Favourites, in
+Watch again, on the TV home screen or in voice results. Hiding the category in Settings removes it
+altogether.
+
+The iptv-org playlist itself carries very few such channels, so the category is small. Channels
+added through `extra_channels.json` with the category `XXX`, or listed under `"adult"` there, are
+treated the same way.
 
 ### While watching
 
@@ -201,9 +253,18 @@ language and country. Settings shows when the list was last checked and has
 | Sound language, subtitles | Options | Options, or the Subtitles and Audio keys | Options |
 | Sleep timer | Options | Options, or Menu | Options |
 | Keep watching in a small window | Small-window button, or just press Home | | P, or Options |
+| Listen with the screen off or in another app | Options, "Listen in the background"; or set "When you leave" to keep the sound | | The browser's own media controls |
+| Cast to a Chromecast, or a TV with Chromecast built in | Options, "Cast to a TV" | | |
+| Hide the channel from every list | Options | Options | Options |
 | Lock the screen against touches | Lock button | | |
 | Full screen | | | F |
 | Watch the broadcaster's YouTube stream, where there is one | YouTube button | Watch on YouTube | YouTube button |
+
+Background sound shows the channel in the notification shade and on the lock screen, with pause
+and next and previous channel; headset buttons work too. The picture is switched off meanwhile.
+Casting needs Google Play services on the phone, and the TV fetches the stream itself: channels
+that only play with the app's own request headers, or that refuse web players, won't start there.
+In split screen the player keeps playing while you use the other app.
 
 Pausing live TV freezes the picture; playing again picks up live, not where it stopped. Quality,
 sound language and subtitles appear in Options only when the stream offers a choice. Channel
@@ -244,7 +305,28 @@ answers goes first and dead ones go to the back. Playback starts as soon as an H
 answered, without waiting for slow ones. If the playing link stops, the next is tried before any
 error is shown.
 
-Adult channels in the list are left out.
+Nothing in the list is left out. Channels that appear only in `streams.json` are listed too.
+
+Three more things reach outside the device, all optional:
+
+- **New versions (Android).** Once a day the app reads the top folder of this repository on GitHub
+  and its latest release, looking for an `AirwaveIPTV-x.y.apk` newer than the one installed. If
+  there is one, it offers to download it and hands it to Android's installer, which asks again
+  before installing and refuses a file signed with a different key.
+- **Nightly stream check (web).** A scheduled GitHub Action,
+  [`stream-check.yml`](.github/workflows/stream-check.yml), asks each channel whether it answers
+  and whether it lets web pages play it, and publishes the answer as `health.json` on a branch of
+  its own, `stream-health`. The web app reads it and draws those channels faint before anyone taps
+  them. A channel is reported only after failing two nights running, and "not from here" answers
+  are never held against it.
+- **Casting (Android phones).** Uses Google's Cast library, the only part of the app that talks
+  to Google Play services. Nothing in it runs until "Cast to a TV" is opened; while it is in use,
+  the library reports its own usage to Google, as it does in every app that casts. To build the
+  app without it, and without the menu entry: `./gradlew assembleRelease -Pairwave.cast=false`.
+
+On Android TV, favourites are also written to the TV's own home-screen database as a row of cards
+(`airwave://watch/<channel id>` opens one). Whether the row is shown is up to the TV: classic
+Android TV shows it, the newer Google TV home mostly ignores rows from apps.
 
 ## Make it yours
 
@@ -260,7 +342,8 @@ Adult channels in the list are left out.
     { "name": "My channel", "country": "IN", "languages": ["Malayalam"], "categories": ["News"],
       "streams": [{ "url": "https://example.com/live.m3u8", "referrer": "https://example.com/" }] }
   ],
-  "hidden": ["SomeChannel.in"]
+  "hidden": ["SomeChannel.in"],
+  "adult": ["SomeLateNightChannel.us"]
 }
 ```
 
@@ -271,6 +354,7 @@ Adult channels in the list are left out.
 | `youtube` | The broadcaster's own live stream on YouTube. Adds a button that opens it in the YouTube app. |
 | `name`, `logo`, `country`, `categories`, `languages` | Describe a new channel, or override what the list says. |
 | `hidden` | Ids of channels to leave out of the app. |
+| `adult` | Ids of channels to move into the Adult (18+) category, whatever the list says about them. The file ships with the ids iptv-org's own database flags. |
 
 Only add streams that a broadcaster serves openly. YouTube streams are opened in the YouTube app
 because YouTube allows playback only in its own player.
@@ -282,16 +366,19 @@ To change these without rebuilding, host the file somewhere public and put its r
 
 | To change | Edit |
 |---|---|
+| The language and country a fresh install starts with | the defaults of `Taste` in `data/Models.kt` (and `DEFAULT_TASTE` in `web/tv/catalog.js`) |
 | Which rows Home shows, and their order | `CatalogBuilder.organize()` in `data/CatalogBuilder.kt` |
 | Channels pinned to the front of the Malayalam row | `MALAYALAM_FIRST` in the same file |
+| Where new versions are looked for (forks: your own repository) | `repo` in `app/src/main/res/values/strings.xml`, and `REPO` in `web/assets/config.js` |
 | Where the list is downloaded from | the URLs at the top of `data/Repo.kt` |
 | How often it checks | `STALE_AFTER_MS` in `data/Repo.kt` |
 | App name | `app/src/main/res/values/strings.xml` |
 | Colours and type | `ui/Theme.kt` |
 | Icon and TV banner | PNGs under `app/src/main/res/mipmap-*`, `drawable-*` |
 
-The home screen is built for a Malayalam-speaking household, but nothing else is: change
-`organize()` and it becomes a Tamil-first, Hindi-first or sports-first app.
+A fresh install opens for a Malayalam-speaking household, and every viewer can change that in
+Settings. Change the defaults above and your own build starts Tamil-first or Hindi-first; change
+`organize()` and it becomes a sports-first app.
 
 ## Build from source
 
@@ -343,10 +430,16 @@ Two optional switches use live data:
 ./gradlew testDebugUnitTest -Piptv.live=true     # downloads the real list and plays real streams
 ```
 
-The web app's catalogue has its own tests, which need only Node:
+The web app's catalogue and the nightly stream check have their own tests, which need only Node:
 
 ```
-node --test web/test/catalog.test.mjs
+node --test web/test/*.test.mjs
+```
+
+To try the stream check itself on a few channels:
+
+```
+node scripts/check-streams.mjs --limit 100 --out /tmp/health.json
 ```
 
 ## Project layout
@@ -357,8 +450,10 @@ app/src/main/
   java/com/airwave/iptv/
     AirwaveApp.kt                start-up, logo loading
     MainActivity.kt              tabs: side menu on TV, bottom bar on phone
-    GridActivity.kt              the full list behind "See all" and Browse
+    GridActivity.kt              the full list behind "See all" and Browse, and the adult warning
     PlayQueue.kt                 the list the player zaps through
+    Links.kt                     requests from outside: home-screen cards, spoken channel names
+    TvHome.kt                    the Favourites row on the Android TV home screen
     data/
       Repo.kt                    downloads the lists and keeps them fresh
       M3uParser.kt               reads the playlists
@@ -367,18 +462,24 @@ app/src/main/
       CatalogCache.kt            the copy kept on the device
       Extras.kt                  reads extra_channels.json
       LinkProbe.kt               picks the sharpest working link before playing
-      UserStore.kt               favourites and recently watched
+      UserStore.kt               favourites, recently watched and everything chosen in Settings
+      Updates.kt                 looks for a newer version and hands it to Android's installer
     ui/
       Theme.kt                   colours, type, phone and TV sizes
       Components.kt              cards, buttons, remote and touch handling
       Glyphs.kt                  the player's own icons
       Logo.kt                    logo plates that adapt to each logo
-      Screens.kt                 Home, Browse, Favourites, Search, Settings
+      Screens.kt                 Home, Browse, Favourites, Search
+      Settings.kt                Settings and its lists of choices
+      UpdatePrompt.kt            the offer of a new version
       YouTube.kt                 hands a YouTube stream to the YouTube app
     player/
       PlayerSession.kt           playback, backup links, remote keys, quality, sleep timer
       PlayerScreen.kt            what is drawn over the picture, and the phone's swipes
-      PlayerActivity.kt          full-screen window, and the small floating one
+      PlayerActivity.kt          full-screen window, the small floating one, what happens on leaving
+      PlaybackService.kt         background sound: notification and lock-screen controls
+app/src/cast/                    Caster.kt: casting to a Chromecast, through Google's Cast library
+app/src/nocast/                  what replaces it in a build made with -Pairwave.cast=false
 app/src/test/                    tests and a small sample list
 docs/                            images used in this file and on the website
 web/
@@ -392,16 +493,21 @@ web/
     player.js                    playback, link choice, backup links, keys while watching
     sw.js, manifest.webmanifest  what makes it installable and usable offline
     vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves
-  test/                          tests for catalog.js
+  test/                          tests for catalog.js and the stream check
 scripts/
   build-web.mjs                  assembles public/ for Vercel
   serve-web.mjs                  a local server for public/
+  check-streams.mjs              the nightly stream check
+.github/workflows/
+  stream-check.yml               runs it every night and publishes health.json
 vercel.json                      tells Vercel how to build and serve the site
 ```
 
 Built with Kotlin, Jetpack Compose, [Media3 ExoPlayer](https://github.com/androidx/media) for
 playback, [Coil](https://github.com/coil-kt/coil) for logos and
-[OkHttp](https://github.com/square/okhttp) for downloads. There is no server and no database:
+[OkHttp](https://github.com/square/okhttp) for downloads. Casting uses Google's Cast library,
+which is not open source and needs Google Play services on the phone; the rest of the app runs
+without them. There is no server and no database:
 the catalogue is rebuilt from the published lists.
 
 The website and web app are plain HTML, CSS and JavaScript modules with no framework and no
@@ -412,15 +518,17 @@ Android project at build time, so there is one copy of each.
 ## Status and roadmap
 
 The app is young. It runs on Android phones, and the TV interface is covered by the automated
-tests above; reports from more TV models are welcome. The web app is newer still: it is tested
+tests above; reports from more TV models are welcome. Casting, the TV home-screen row, voice
+requests through an assistant and the in-app update are written against Android's documented
+behaviour and tested as far as that goes without the hardware: reports from real devices are
+especially welcome there. The web app is newer still: it is tested
 in Chrome, and reports from Safari, Firefox and TV browsers are welcome.
 
 Not built yet, and good places to help:
 
 - A programme guide (iptv-org runs a separate guide project that could feed it).
-- Casting to a Chromecast.
-- Sound in the background on phones, with controls in the notification.
-- Channels on the Android TV home screen ("Continue watching" and a Favourites row).
+- "Continue watching" on the Android TV home screen, next to the Favourites row.
+- Casting to TVs that are not Chromecasts (DLNA).
 - RTMP and RTSP streams (a handful of channels in the list use them).
 - Menus in Malayalam and other languages.
 

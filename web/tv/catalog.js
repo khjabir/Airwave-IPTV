@@ -7,8 +7,15 @@ export const INDIA = "IN";
 const ENGLISH = "English";
 const MAX_BACKUPS = 4;
 
-export const SECTION_INDIA = "from India";
 export const SECTION_WORLD = "around the world";
+/** iptv-org's name for the adult category, and how the app shows it. */
+export const ADULT = "XXX";
+export const ADULT_TITLE = "Adult (18+)";
+export const ADULT_KEY = `cat:${ADULT}`;
+/** Stands for "channels without a category" in the list of hidden categories. */
+export const NO_CATEGORY = "";
+/** The project's own starting point: Malayalam on top, then India. */
+export const DEFAULT_TASTE = Object.freeze({ language: "Malayalam", country: "IN", hiddenChannels: [], hiddenCategories: [] });
 export const UNCATEGORISED = "Uncategorised";
 
 // ------------------------------------------------------------------ parsing
@@ -140,7 +147,8 @@ export function languagesByUrl(entries) {
 }
 
 function channel(fields) {
-  return { youtube: null, ...fields, key: fields.name.toLowerCase() };
+  // adult: for viewers aged 18 or over; listed only in the Adult category, behind its warning
+  return { youtube: null, ...fields, key: fields.name.toLowerCase(), adult: fields.categories.some((c) => c.toUpperCase() === ADULT) };
 }
 
 /** Joins the playlist, the language index and streams.json (parsed) into channels. */
@@ -162,7 +170,6 @@ export function merge(main, languages = new Map(), records = []) {
   const out = [], seenIds = new Set(), seenUrls = new Set();
   for (const e of main) {
     const categories = e.group.split(";").map((s) => s.trim()).filter((s) => s && !/^undefined$/i.test(s));
-    if (categories.some((c) => /^xxx$/i.test(c))) continue;
     const id = e.id || `u:${e.url}`;
     if (seenIds.has(id)) continue;
     seenIds.add(id);
@@ -177,6 +184,21 @@ export function merge(main, languages = new Map(), records = []) {
       languages: languages.get(e.url) || [], geo: e.geo, part: e.part, streams,
     }));
   }
+  // Channels the playlist leaves out although the stream file still carries them: listed all the same.
+  const listed = new Set(main.map((e) => e.id.split("@")[0]));
+  for (const [key, list] of backups) {
+    const base = key.split("@")[0];
+    if (listed.has(base)) continue;
+    const fresh = list.filter((r) => !seenUrls.has(r.url) && seenUrls.add(r.url));
+    if (!fresh.length || seenIds.has(key)) continue;
+    seenIds.add(key);
+    out.push(channel({
+      id: key, name: cleanName(fresh[0].title || "") || base, logo: null, country: countryOf(key), categories: [], languages: [],
+      geo: has(fresh[0], "geo-blocked"), part: has(fresh[0], "not 24/7"),
+      streams: fresh.slice(0, MAX_BACKUPS + 1).map(stream),
+    }));
+  }
+
   // Streams the list hasn't matched to a known channel yet: still playable, so still listed.
   for (const [key, list] of unlinked) {
     const fresh = list.filter((r) => !seenUrls.has(r.url) && seenUrls.add(r.url));
@@ -207,12 +229,13 @@ export function parseExtras(json) {
       typeof s === "string" ? (text(s) && { url: text(s), ua: null, ref: null })
         : s && text(s.url) ? { url: text(s.url), ua: text(s.userAgent), ref: text(s.referrer) } : null).filter(Boolean),
   }));
-  return { channels, hidden: new Set(strings(root.hidden)) };
+  return { channels, hidden: new Set(strings(root.hidden)), adult: new Set(strings(root.adult)) };
 }
 
 /** Lays extra_channels.json over the list: hides, amends, then appends channels the list doesn't have. */
 export function applyExtras(channels, extras) {
-  if (!extras || (!extras.channels.length && !extras.hidden.size)) return channels;
+  const adult = extras && extras.adult ? extras.adult : new Set();
+  if (!extras || (!extras.channels.length && !extras.hidden.size && !adult.size)) return channels;
   const byId = new Map();
   extras.channels.forEach((e, i) => { if (e.id) (byId.get(e.id) || byId.set(e.id, []).get(e.id)).push(i); });
   const used = new Set(), out = [];
@@ -223,6 +246,7 @@ export function applyExtras(channels, extras) {
     for (const key of base === c.id ? [c.id] : [c.id, base]) {
       for (const i of byId.get(key) || []) { used.add(i); result = amended(result, extras.channels[i]); }
     }
+    if (!result.adult && (adult.has(c.id) || adult.has(base))) result = channel({ ...result, categories: [ADULT] });
     out.push(result);
   }
   extras.channels.forEach((e, i) => {
@@ -271,7 +295,7 @@ const CATEGORY_ORDER = [
 const CATEGORY_TITLES = {
   Documentary: "Documentaries", Classic: "Classics", Outdoor: "Outdoors", Auto: "Motoring",
   Relax: "Relaxation", General: "General interest", Religious: "Devotional", Shop: "Shopping",
-  Legislative: "Parliament and government", Public: "Public access",
+  Legislative: "Parliament and government", Public: "Public access", [ADULT]: "Adult",
 };
 export const categoryTitle = (c) => CATEGORY_TITLES[c] || c;
 
@@ -287,106 +311,126 @@ const ENTERTAINMENT_SET = new Set([
 ]);
 
 const focusRank = (c) => (c.categories.length ? Math.min(...c.categories.map((x) => FOCUS_RANK[x] ?? RANK_NONE)) : RANK_NONE);
-const isMalayalam = (c) => c.languages.includes(MALAYALAM);
-const isIndian = (c) => c.country === INDIA;
 const isNews = (c) => c.categories.includes("News");
 const isDevotional = (c) => c.categories.includes("Religious");
 
-// Plain code-unit order, the same as Kotlin's String.compareTo, so both apps sort alike.
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const byName = (a, b) => cmp(a.key, b.key);
-const by = (...keys) => (a, b) => { for (const k of keys) { const d = typeof k === "function" && k.length === 2 ? k(a, b) : cmp(k(a), k(b)); if (d) return d; } return 0; };
+const by = (rank, then) => (a, b) => rank(a) - rank(b) || then(a, b);
 const byFocus = by(focusRank, byName);
-const indiaThenFocus = by((c) => (isIndian(c) ? 0 : 1), byFocus);
-/** Malayalam, then the rest of India, then English, then everyone else. */
-const closeToHome = by((c) => (isMalayalam(c) ? 0 : isIndian(c) ? 1 : c.languages.includes(ENGLISH) ? 2 : 3), byName);
 const malayalamOrder = by((c) => {
   const i = MALAYALAM_FIRST.findIndex((p) => c.key.startsWith(p));
   return i < 0 || isNews(c) || isDevotional(c) ? MALAYALAM_FIRST.length : i;
 }, byFocus);
-
 const sorted = (list, order) => list.slice().sort(order);
 
-export function organize(all, updatedAt = Date.now()) {
-  const channels = sorted(all, byName);
-  const indian = channels.filter(isIndian);
-  const malayalam = channels.filter(isMalayalam);
-  const group = (key, title, list, extra = {}) => ({ key, title, channels: list, badge: null, section: null, preview: 24, ...extra });
+/**
+ * Builds every list the app shows. `taste` says which language and country Home opens on and what
+ * is hidden; with the defaults that is Malayalam first, then India, then the world.
+ */
+export function organize(all, updatedAt = Date.now(), taste = DEFAULT_TASTE) {
+  const language = taste.language || null, country = taste.country || null;
+  const hiddenChannels = new Set(taste.hiddenChannels || []), hiddenCategories = new Set(taste.hiddenCategories || []);
+  const shown = (category) => !hiddenCategories.has(category);
+  // A channel goes when every category it is filed under has been hidden.
+  const hiddenByCategory = (c) => (c.categories.length ? !c.categories.some(shown) : !shown(NO_CATEGORY));
+  const kept = all.filter((c) => !hiddenChannels.has(c.id));
+  const adult = shown(ADULT) ? sorted(kept.filter((c) => c.adult), byName) : [];
+  const channels = sorted(kept.filter((c) => !c.adult && !hiddenByCategory(c)), byName);
+
+  const speaksHome = (c) => language !== null && c.languages.includes(language);
+  const isLocal = (c) => country !== null && c.country === country;
+  const localThenFocus = by((c) => (isLocal(c) ? 0 : 1), byFocus);
+  // The home language, then the home country, then English, then everyone else.
+  const closeToHome = by((c) => (speaksHome(c) ? 0 : isLocal(c) ? 1 : c.languages.includes(ENGLISH) ? 2 : 3), byName);
+  const group = (key, title, list, extra = {}) => ({ key, title, channels: list, badge: null, section: null, preview: 24, adult: false, ...extra });
 
   const home = [];
   const row = (key, title, list, section = null, preview = 24) => { if (list.length) home.push(group(`home:${key}`, title, list, { section, preview })); };
 
-  // 1. Malayalam, entertainment first.
-  row("ml", "Malayalam", sorted(malayalam.filter((c) => !isNews(c) && !isDevotional(c)), malayalamOrder), null, 60);
-  row("ml-news", "Malayalam news", malayalam.filter(isNews));
-  row("ml-devotional", "Malayalam devotional", malayalam.filter((c) => isDevotional(c) && !isNews(c)));
-
-  // 2. The rest of India.
-  row("in-movies", "Movies", sorted(indian.filter((c) => c.categories.includes("Movies")), closeToHome), SECTION_INDIA);
-  row("in-music", "Music", sorted(indian.filter((c) => c.categories.includes("Music")), closeToHome), SECTION_INDIA);
-  row("in-entertainment", "Entertainment", sorted(indian.filter((c) => c.categories.some((x) => ENTERTAINMENT_SET.has(x))), closeToHome), SECTION_INDIA);
-  const counts = new Map();
-  for (const c of indian) for (const l of c.languages) counts.set(l, (counts.get(l) || 0) + 1);
-  const indianLanguages = [...counts].filter(([l, n]) => n >= 10 && l !== MALAYALAM && l !== ENGLISH)
-    .sort((a, b) => b[1] - a[1]).map(([l]) => l);
-  for (const language of indianLanguages) {
-    row(`lang:${language}`, language, sorted(channels.filter((c) => c.languages.includes(language)), indiaThenFocus));
+  // 1. The home language, entertainment first.
+  if (language !== null) {
+    const spoken = channels.filter(speaksHome);
+    row("lang", language, sorted(spoken.filter((c) => !isNews(c) && !isDevotional(c)), language === MALAYALAM ? malayalamOrder : byFocus), null, 60);
+    if (shown("News")) row("lang-news", `${language} news`, spoken.filter(isNews));
+    if (shown("Religious")) row("lang-devotional", `${language} devotional`, spoken.filter((c) => isDevotional(c) && !isNews(c)));
   }
-  row("in-news", "News", sorted(indian.filter(isNews), closeToHome), SECTION_INDIA);
-  row("in-devotional", "Devotional", sorted(indian.filter(isDevotional), closeToHome), SECTION_INDIA);
-  row("in-all", "Every channel", sorted(indian, byFocus), SECTION_INDIA);
+
+  // 2. The rest of the home country.
+  const local = channels.filter(isLocal);
+  const counts = new Map();
+  for (const c of local) for (const l of c.languages) counts.set(l, (counts.get(l) || 0) + 1);
+  const localLanguages = [...counts].filter(([l, n]) => n >= 10 && l !== language && l !== ENGLISH).sort((a, b) => b[1] - a[1]).map(([l]) => l);
+  if (country !== null) {
+    const section = `from ${countryName(country)}`;
+    if (shown("Movies")) row("country-movies", "Movies", sorted(local.filter((c) => c.categories.includes("Movies")), closeToHome), section);
+    if (shown("Music")) row("country-music", "Music", sorted(local.filter((c) => c.categories.includes("Music")), closeToHome), section);
+    row("country-entertainment", "Entertainment", sorted(local.filter((c) => c.categories.some((x) => ENTERTAINMENT_SET.has(x) && shown(x))), closeToHome), section);
+    for (const l of localLanguages) row(`lang:${l}`, l, sorted(channels.filter((c) => c.languages.includes(l)), localThenFocus));
+    if (shown("News")) row("country-news", "News", sorted(local.filter(isNews), closeToHome), section);
+    if (shown("Religious")) row("country-devotional", "Devotional", sorted(local.filter(isDevotional), closeToHome), section);
+    row("country-all", "Every channel", sorted(local, byFocus), section);
+  }
 
   // 3. Everything else, by category.
   const categoryNames = new Set(channels.flatMap((c) => c.categories));
-  const orderedCategories = [...CATEGORY_ORDER.filter((c) => categoryNames.has(c)), ...[...categoryNames].filter((c) => !CATEGORY_ORDER.includes(c)).sort()];
-  const abroad = channels.filter((c) => !isIndian(c));
+  const orderedCategories = [...CATEGORY_ORDER.filter((c) => categoryNames.has(c)), ...[...categoryNames].filter((c) => !CATEGORY_ORDER.includes(c)).sort()].filter(shown);
+  const abroad = country !== null ? channels.filter((c) => !isLocal(c)) : channels;
+  const world = country !== null ? SECTION_WORLD : null;
   for (const category of orderedCategories) {
-    row(`cat:${category}`, categoryTitle(category), sorted(abroad.filter((c) => c.categories.includes(category)), closeToHome), SECTION_WORLD);
+    row(`cat:${category}`, categoryTitle(category), sorted(abroad.filter((c) => c.categories.includes(category)), closeToHome), world);
   }
-  row("uncategorised", UNCATEGORISED, sorted(abroad.filter((c) => !c.categories.length), closeToHome), SECTION_WORLD);
+  row("uncategorised", UNCATEGORISED, sorted(abroad.filter((c) => !c.categories.length), closeToHome), world);
 
-  // Browse: every category, language and country, each with Malayalam and Indian channels first.
+  // Browse: every category, language and country, each with the home language and country first.
   const categories = orderedCategories.map((category) =>
     group(`cat:${category}`, categoryTitle(category), sorted(channels.filter((c) => c.categories.includes(category)), closeToHome)));
   const loose = channels.filter((c) => !c.categories.length);
   if (loose.length) categories.push(group("cat:", UNCATEGORISED, sorted(loose, closeToHome)));
+  // Adult channels sit last and apart: this is the only list they are in.
+  if (adult.length) categories.push(group(ADULT_KEY, ADULT_TITLE, adult, { adult: true }));
 
   const byLanguage = new Map();
   for (const c of channels) for (const l of c.languages) (byLanguage.get(l) || byLanguage.set(l, []).get(l)).push(c);
-  const tier = (l) => (l === MALAYALAM ? 0 : indianLanguages.includes(l) ? 1 : 2);
+  const tier = (l) => (l === language ? 0 : localLanguages.includes(l) ? 1 : 2);
   const languages = [...byLanguage.keys()].sort((a, b) =>
-    tier(a) - tier(b) || indianLanguages.indexOf(a) - indianLanguages.indexOf(b) || byLanguage.get(b).length - byLanguage.get(a).length || cmp(a, b))
-    .map((l) => group(`lang:${l}`, l, sorted(byLanguage.get(l), indiaThenFocus)));
+    tier(a) - tier(b) || localLanguages.indexOf(a) - localLanguages.indexOf(b) || byLanguage.get(b).length - byLanguage.get(a).length || cmp(a, b))
+    .map((l) => group(`lang:${l}`, l, sorted(byLanguage.get(l), localThenFocus)));
 
   const byCountry = new Map();
   for (const c of channels) (byCountry.get(c.country) || byCountry.set(c.country, []).get(c.country)).push(c);
-  const place = (g) => (g.key === `country:${INDIA}` ? 0 : g.key === "country:" ? 2 : 1);
+  const place = (g) => (country !== null && g.key === `country:${country}` ? 0 : g.key === "country:" ? 2 : 1);
   const countries = [...byCountry].map(([code, list]) => group(`country:${code}`, countryName(code), sorted(list, byFocus), { badge: flag(code) }))
     .sort((a, b) => place(a) - place(b) || cmp(a.title, b.title));
 
-  const byId = new Map(channels.map((c) => [c.id, c]));
+  const byId = new Map([...channels, ...adult].map((c) => [c.id, c]));
   const groups = new Map([...home, ...categories, ...languages, ...countries].map((g) => [g.key, g]));
   return {
-    channels, home, categories, languages, countries, updatedAt,
+    channels, adult, home, categories, languages, countries, updatedAt,
     channel: (id) => byId.get(id) || null,
     group: (key) => (key === "all" ? group("all", "All channels", channels) : groups.get(key) || null),
   };
+}
+
+/** Every category name in `all`, in display order, for the Settings list of what to hide. */
+export function categoriesIn(all) {
+  const names = new Set(all.flatMap((c) => c.categories).filter((c) => c.toUpperCase() !== ADULT));
+  return [...CATEGORY_ORDER.filter((c) => names.has(c)), ...[...names].filter((c) => !CATEGORY_ORDER.includes(c)).sort()];
 }
 
 // ------------------------------------------------------------------ browser
 
 /**
  * What a web page can try. Pages on https may not load plain-http video, and no browser plays DASH
- * by itself, so those links are left to the Android app. Channels left with nothing are dropped.
+ * by itself, so those links are left to the Android app. Nothing is dropped: a channel left with
+ * no link a browser may use is kept and marked `web: false`, so the app can show it faint.
  */
 export function forBrowser(channels, httpsOnly = true) {
-  const out = [];
-  for (const c of channels) {
+  return channels.map((c) => {
     const streams = c.streams.filter((s) => (!httpsOnly || /^https:/i.test(s.url)) && !/\.mpd$/i.test(s.url.split(/[?#]/)[0]));
-    if (streams.length === c.streams.length) out.push(c);
-    else if (streams.length || c.youtube) out.push({ ...c, streams });
-  }
-  return out;
+    if (streams.length === c.streams.length) return c;
+    return { ...c, streams, web: streams.length > 0 || Boolean(c.youtube) };
+  });
 }
 
 // ------------------------------------------------------------------- search
