@@ -100,20 +100,21 @@ class UserStoreTest {
         UserStore.setHideBroken(false)
     }
 
-    @Test fun `a fresh install wears Glass and moves, and both choices are kept`() {
-        assertEquals(Look.Glass, UserStore.look.value)
-        assertTrue(UserStore.motion.value)
-        UserStore.setLook(Look.Black); UserStore.setMotion(false)
-        UserStore.reload(context)
+    @Test fun `a fresh install wears Pure black and moves, and both choices are kept`() {
         assertEquals(Look.Black, UserStore.look.value)
+        assertEquals("Pure black is listed first, as the one a fresh install gets", Look.Black, Look.entries.first())
+        assertTrue(UserStore.motion.value)
+        UserStore.setLook(Look.Glass); UserStore.setMotion(false)
+        UserStore.reload(context)
+        assertEquals(Look.Glass, UserStore.look.value)
         assertFalse(UserStore.motion.value)
     }
 
-    @Test fun `a device Android calls low on memory starts flat and still, until the viewer says otherwise`() {
+    @Test fun `a device Android calls low on memory starts still, until the viewer says otherwise`() {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         shadowOf(manager).setIsLowRamDevice(true)
         UserStore.reload(context)
-        assertEquals("the look that costs least to draw", Look.Black, UserStore.look.value)
+        assertEquals("the look that costs least to draw, as everywhere", Look.Black, UserStore.look.value)
         assertFalse(UserStore.motion.value)
         UserStore.setLook(Look.Glass); UserStore.setMotion(true)
         UserStore.reload(context)

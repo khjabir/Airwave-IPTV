@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** How the app is dressed. The words shown for each live with the screens, in ui/Theme.kt. */
-enum class Look { Glass, Black, Backwater }
+enum class Look { Black, Glass, Backwater } // in the order Settings lists them; the first is what a fresh install wears
 
 /** What to do when the viewer leaves the player on a phone. */
 enum class Leave(val title: String, val detail: String) {
@@ -49,7 +49,7 @@ object UserStore {
     private val _leave = MutableStateFlow(Leave.Window)
     val leave: StateFlow<Leave> = _leave
 
-    private val _look = MutableStateFlow(Look.Glass)
+    private val _look = MutableStateFlow(Look.Black)
     val look: StateFlow<Look> = _look
     /** Movement between screens and under the highlight. Off keeps only what is needed to follow along. */
     private val _motion = MutableStateFlow(true)
@@ -75,11 +75,11 @@ object UserStore {
         _hiddenCategories.value = load("hiddenCategories").map { if (it == NO_CATEGORY_SAVED) Taste.NO_CATEGORY else it }.toSet()
         _hideBroken.value = prefs.getBoolean("hideBroken", false)
         _leave.value = Leave.entries.firstOrNull { it.name == prefs.getString("leave", null) } ?: Leave.Window
-        // Devices Android itself calls low on memory start with the look that costs least to draw.
+        // Devices Android itself calls low on memory start with fewer animations.
         val modest = runCatching {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
         }.getOrDefault(false)
-        _look.value = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: if (modest) Look.Black else Look.Glass
+        _look.value = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.Black
         _motion.value = prefs.getBoolean("motion", !modest)
         val cutoff = clock() - BROKEN_FOR_MS
         failedAt = load("failed").mapNotNull { line ->

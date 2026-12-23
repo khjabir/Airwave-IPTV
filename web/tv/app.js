@@ -3,6 +3,7 @@
 
 import * as C from "./catalog.js";
 import { Player } from "./player.js";
+import * as Logo from "./logo.js";
 import { REPO_URL, HEALTH_URL } from "/assets/config.js";
 
 // The same three files the Android app reads. They are rebuilt by iptv-org, so the app follows them.
@@ -18,11 +19,13 @@ const KEY_CHECKED = "airwave.checked", KEY_FAV = "airwave.favourites", KEY_RECEN
 const KEY_TASTE = "airwave.taste", KEY_FAILED = "airwave.failed", KEY_HIDE = "airwave.hideBroken";
 const KEY_HEALTH = "airwave.health";
 const KEY_LOOK = "airwave.look", KEY_MOTION = "airwave.motion"; // read in index.html too, before the first paint
-const LOOKS = {
-  glass: ["Glass", "Soft light behind see-through panels. The light takes its colour from the channel you are on."],
+const KEY_LOGOS = "airwave.logos";
+const LOOKS = { // in the order Settings lists them; the first is the one a new visitor gets
   black: ["Pure black", "True black and flat. Easiest on an OLED screen, and the least work for an older TV."],
+  glass: ["Glass", "Soft light behind see-through panels. The light takes its colour from the channel you are on."],
   backwater: ["Backwater", "The original: a teal evening."],
 };
+const FIRST_LOOK = "black";
 const PAGE_COLOUR = { glass: "#06090d", black: "#000000", backwater: "#0a1c1f" };
 const BROKEN_FOR_MS = 3 * 24 * 60 * 60_000; // a channel that failed gets another chance after three days
 const HEALTH_FOR_MS = 3 * 24 * 60 * 60_000; // a nightly check older than this says nothing about today
@@ -44,7 +47,7 @@ const state = {
   taste: { ...C.DEFAULT_TASTE }, failed: {}, hideBroken: false,
   health: { dead: new Set(), refused: new Set(), at: null }, // from the nightly check, when there is one
   adultOpen: false, settingsPage: null, arranging: false, moving: null,
-  look: "glass", motion: true,
+  look: FIRST_LOOK, motion: true,
 };
 let favSet = new Set();
 let installEvent = null;
@@ -223,7 +226,7 @@ function loadUser() {
   for (const [id, at] of Object.entries(store.get(KEY_FAILED, {}) || {})) if (typeof at === "number" && at > cutoff) state.failed[id] = at;
   state.hideBroken = store.get(KEY_HIDE, false) === true;
   const look = store.get(KEY_LOOK, null);
-  state.look = Object.hasOwn(LOOKS, look) ? look : "glass";
+  state.look = Object.hasOwn(LOOKS, look) ? look : FIRST_LOOK;
   state.motion = store.get(KEY_MOTION, true) !== false;
   dress();
 }
@@ -404,7 +407,7 @@ function clearRecents() {
 
 // ------------------------------------------------------------------ pieces
 
-const TINTS = ["#1f5a5e", "#7a4a1f", "#5a2f4f", "#2f4a7a", "#3f5f2f", "#7a3a2f", "#4a3f7a", "#1f6a4a"];
+const TINTS = ["#1b4a4d", "#5c3a1c", "#472741", "#27406a", "#33492a", "#5c2f27", "#3b3364", "#1b523b"]; // deep enough to sit among the dark tiles logos get
 function tint(name) { let n = 0; for (const ch of name) n = (n * 31 + ch.codePointAt(0)) >>> 0; return TINTS[n % TINTS.length]; }
 function initialsOf(name) {
   const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -412,18 +415,190 @@ function initialsOf(name) {
   return letters.toUpperCase();
 }
 
+// A tile is dark in every look, and a logo is made to sit on it: one with dark lettering has it
+// turned light, one drawn on white paper loses the paper, one with a dark ground of its own lends
+// that to the whole tile. The rules are in logo.js. They need the logo's pixels, which a page may
+// only read from hosts that allow it; from anywhere else a logo is shown as it comes.
+//
+// The reading is done by a worker (logo-worker.js), off this thread, so it never costs a frame.
+// A browser that cannot do that does it here instead, one logo at a time when nothing else is going on.
+const dressed = new Map();    // a logo's address -> what was found, and the redrawn picture if it needed one
+const DRESSED_MOST = 900;
+const WORK = devicePixelRatio > 1.5 && !root.classList.contains("lite") ? [360, 204] : [256, 144]; // a logo is never drawn larger than this on a tile
+const refused = new Map();    // host -> how often its pictures could not be read after all
+let screenTurn = 0;           // goes up with every change of screen: what was last used before it is no longer on show
+const whenIdle = window.requestIdleCallback ? (fn) => requestIdleCallback(fn, { timeout: 1200 }) : (fn) => setTimeout(fn, 60);
+
+const hosts = new Map();      // a logo's address -> its host if that host lets pages read its pictures, else null (worked out once: lists are redrawn often)
+function readableHost(url) {
+  let host = hosts.get(url);
+  if (host === undefined) { host = Logo.readable(url) ? new URL(url).hostname : null; hosts.set(url, host); }
+  return host !== null && (refused.get(host) || 0) < 2 ? host : null;
+}
+const fit = (img) => { const k = Math.min(1, WORK[0] / img.naturalWidth, WORK[1] / img.naturalHeight); return [Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k))]; };
+
+/** Puts what is known about a logo on its tile, and lets the logo be seen. */
+function wear(el, entry) {
+  if (entry.kind === "own") el.style.background = entry.ground;
+  else if (entry.kind === "inset") el.classList.add("inset");
+}
+function unveil(img, el, entry) {
+  wear(el, entry);
+  const show = () => img.classList.remove("unread");
+  if (entry.src) { img.onload = show; img.src = entry.src; } else show();
+}
+
+function keep(url, entry) {
+  dressed.set(url, entry);
+  if (dressed.size <= DRESSED_MOST) return;
+  for (const [key, old] of dressed) { // oldest first; whatever the present screen uses stays
+    if (dressed.size <= DRESSED_MOST * 0.75) break;
+    if (old.turn === screenTurn || old.waiting) continue;
+    if (old.src) URL.revokeObjectURL(old.src);
+    dressed.delete(key);
+  }
+}
+
+// What was found is kept between visits, under a short tag for each address: most logos need
+// nothing done, and next time those are simply shown, with no reading and nothing to wait for.
+const verdicts = store.get(KEY_LOGOS, null) || {}; // tag -> "p" plain, "i" a small card, "o" + colour: a ground of its own, "d" has to be redrawn
+let verdictsDirty = 0;
+function tagOf(url) { let n = 2166136261; for (let i = 0; i < url.length; i++) { n ^= url.charCodeAt(i); n = Math.imul(n, 16777619); } return (n >>> 0).toString(36); }
+function note(url, kind, ground) {
+  verdicts[tagOf(url)] = kind === "plain" ? "p" : kind === "inset" ? "i" : kind === "own" ? `o${ground}` : "d";
+  if (!verdictsDirty) verdictsDirty = setTimeout(saveVerdicts, 12000); // (written down now and then, and when the page is left)
+}
+function saveVerdicts() {
+  clearTimeout(verdictsDirty); verdictsDirty = 0;
+  const keys = Object.keys(verdicts);
+  if (keys.length > 6000) for (const key of keys.slice(0, keys.length - 4500)) delete verdicts[key]; // the oldest go
+  store.set(KEY_LOGOS, verdicts);
+}
+addEventListener("pagehide", () => { if (verdictsDirty) saveVerdicts(); });
+function recalled(url) {
+  const code = verdicts[tagOf(url)];
+  if (!code || code === "d") return null;
+  const entry = { kind: code === "p" ? "plain" : code === "i" ? "inset" : "own", ground: code[0] === "o" ? code.slice(1) : null, src: null, waiting: null, turn: screenTurn, url };
+  keep(url, entry);
+  return entry;
+}
+
+/** The answer for a logo has come: every tile waiting for it gets it. `sure` when it was really read. */
+function settle(entry, kind, ground, blob, sure = false) {
+  entry.kind = kind; entry.ground = ground;
+  if (sure) note(entry.url, kind, ground);
+  if (blob) entry.src = URL.createObjectURL(blob);
+  const waiting = entry.waiting; entry.waiting = null;
+  for (const [img, el] of waiting) unveil(img, el, entry);
+}
+
+// ---- the worker, where there can be one
+// A logo is handed over as soon as it has arrived, so the worker never waits on this thread.
+// It takes them in order, or newest first when it has fallen well behind (see logo-worker.js).
+const asks = new Map();       // number -> a logo the worker is looking at
+const queued = [];            // [img, entry]: asked about before the worker said whether it can do the work
+let lastAsk = 0, helper = null, helperReady = false;
+function ask(img, entry) {
+  if (!helperReady) { queued.push([img, entry]); return; }
+  const [w, h] = fit(img), id = ++lastAsk;
+  asks.set(id, entry);
+  helper.postMessage({ id, url: img.currentSrc || img.src, w, h }); // (only the address goes: the worker unpacks the picture itself, from the copy the browser already holds)
+}
+function withoutHelper() {
+  if (helper) helper.terminate();
+  helper = null; helperReady = false;
+  for (const entry of asks.values()) if (entry.waiting) settle(entry, "plain", null, null); // (what it was asked is lost with it: those are shown as they came)
+  asks.clear();
+  for (const [img, entry] of queued.splice(0)) readHere(img, entry);
+}
+try {
+  if (window.Worker && window.OffscreenCanvas && window.createImageBitmap) {
+    helper = new Worker(new URL("./logo-worker.js", import.meta.url), { type: "module" });
+    helper.onerror = withoutHelper;
+    helper.onmessage = ({ data }) => {
+      if ("ready" in data) {
+        if (!data.ready) return withoutHelper();
+        helperReady = true;
+        for (const [img, entry] of queued.splice(0)) ask(img, entry);
+        return;
+      }
+      for (const one of data.answers) {
+        const entry = asks.get(one.id);
+        asks.delete(one.id);
+        if (entry && entry.waiting) settle(entry, one.kind, one.ground, one.blob, one.sure);
+      }
+    };
+  }
+} catch { helper = null; }
+
+// ---- and here, where there cannot
+const hereJobs = [];
+let hereBusy = false, workCanvas = null, workContext = null;
+function readHere(img, entry) { hereJobs.push([img, entry]); if (!hereBusy) { hereBusy = true; whenIdle(readOneHere); } }
+function readOneHere() {
+  const [img, entry] = hereJobs.shift();
+  if (entry.waiting) {
+    let kind = "plain", ground = null, pending = false;
+    try {
+      const [w, h] = fit(img);
+      if (!workCanvas) { workCanvas = document.createElement("canvas"); workContext = workCanvas.getContext("2d", { willReadFrequently: true }); }
+      workCanvas.width = w; workCanvas.height = h;
+      workContext.drawImage(img, 0, 0, w, h);
+      const data = workContext.getImageData(0, 0, w, h), verdict = Logo.read(data.data, w, h);
+      kind = verdict.kind;
+      if (kind === "own") ground = Logo.cssOf(verdict.ground);
+      if (kind === "ink" || kind === "paper") {
+        Logo.dress(data.data, w, h, verdict);
+        workContext.putImageData(data, 0, 0);
+        pending = true;
+        workCanvas.toBlob((blob) => settle(entry, kind, null, blob, true), "image/png"); // (the picture is taken now; only the packing happens later)
+      }
+      if (!pending) settle(entry, kind, ground, null, true);
+    } catch { if (!pending) settle(entry, "plain", null, null); }
+  }
+  if (hereJobs.length) whenIdle(readOneHere); else hereBusy = false;
+}
+
+/** A logo has arrived and has not been looked at: asks about it once, however many tiles show it. */
+function readLogo(img, el, url) {
+  let entry = dressed.get(url);
+  if (!entry) {
+    entry = { kind: "plain", ground: null, src: null, waiting: [], turn: screenTurn, url };
+    keep(url, entry);
+    if (helper) ask(img, entry); else readHere(img, entry);
+  }
+  entry.turn = screenTurn;
+  if (entry.waiting) entry.waiting.push([img, el]); else unveil(img, el, entry);
+}
+
 /**
- * The channel's logo on a light plate, or its initials when there is no logo or it fails to load.
+ * The channel's logo on its tile, or its initials when there is no logo or it fails to load.
  * With `later`, the logo is not fetched yet: whoever asked calls wake() when the card nears the view.
  */
 function plate(c, later = false) {
   const el = h("span", { class: "plate" });
   const heart = h("span", { class: "heart" }, icon(ICON.heart));
-  const initials = () => { el.classList.add("initials"); el.style.background = tint(c.name); el.replaceChildren(initialsOf(c.name), heart); };
+  const initials = () => { el.classList.add("initials"); el.classList.remove("inset", "as-is"); el.style.background = tint(c.name); el.replaceChildren(initialsOf(c.name), heart); };
   if (c.logo) {
     const img = h("img", { alt: "", decoding: "async", referrerpolicy: "no-referrer" });
+    const host = readableHost(c.logo), known = dressed.get(c.logo) || (host && recalled(c.logo));
+    let src = c.logo;
     img.onerror = initials;
-    if (later) img.dataset.src = c.logo; else { img.loading = "lazy"; img.src = c.logo; }
+    if (known && !known.waiting) { // seen before: nothing to read again
+      known.turn = screenTurn; wear(el, known);
+      if (known.src) src = known.src; else if (host) img.crossOrigin = "anonymous"; // (asked for as before, so the browser's own copy is used)
+    } else if (host) {
+      img.crossOrigin = "anonymous"; // asks the host for leave to read the pixels
+      img.classList.add("unread");   // out of sight until it has been read, so it never shows one way and then another
+      img.onload = () => { img.onload = null; readLogo(img, el, c.logo); };
+      img.onerror = () => { // refused, or not there at all: asked for again the plain way, which says which it was
+        img.removeAttribute("crossorigin"); img.classList.remove("unread"); el.classList.add("as-is");
+        img.onload = () => { img.onload = null; refused.set(host, (refused.get(host) || 0) + 1); };
+        img.onerror = initials;
+        img.src = c.logo;
+      };
+    } else el.classList.add("as-is");
+    if (later) img.dataset.src = src; else { img.loading = "lazy"; img.src = src; }
     el.append(img, heart);
   } else initials();
   return el;
@@ -503,7 +678,7 @@ function grid(list, key) {
   el.append(sentinel);
   el.grow = () => {
     if (shown >= list.length) return false;
-    const next = list.slice(shown, shown + GRID_PAGE).map(card);
+    const next = list.slice(shown, shown + GRID_PAGE).map((c) => card(c)); // (not map(card): the place in the list would be taken for "later", and the logo never fetched)
     shown += next.length;
     sentinel.before(...next);
     if (shown >= list.length) { sentinel.remove(); if (watcher) watcher.disconnect(); }
@@ -853,7 +1028,7 @@ function show(name) {
   if (current === target) return;
   if (current === screens.favourites && state.arranging) { state.arranging = false; state.moving = null; renderFavourites(); }
   const arriving = current !== null && moves();
-  current = target;
+  current = target; screenTurn++;
   for (const el of Object.values(screens)) { el.toggleAttribute("inert", el !== target); el.classList.remove("arrive"); }
   if (arriving) { void target.offsetWidth; target.classList.add("arrive"); } // rises into place; the first screen of a visit just appears
   if (name === "home") renderSpot();

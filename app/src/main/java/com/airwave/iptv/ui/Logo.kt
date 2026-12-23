@@ -19,27 +19,60 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import coil3.BitmapImage
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.transformations
+import coil3.size.Size
+import coil3.transform.Transformation
 import com.airwave.iptv.data.Channel
 
 /**
- * Channel logos come in every shape: dark marks on nothing, white marks on nothing, and
- * finished artwork with its own background. Each is given the plate it reads best on.
+ * What a tile needs to know about its logo once it has arrived. The logo itself has by then been
+ * made fit for a dark tile ([LogoDressing], by the rules in [LogoDress]); what is left to settle
+ * is the tile: whether the logo has a dark ground of its own to carry to the tile's edge, or is a
+ * picture to show as a small card.
  */
+class LogoTone(val ground: Int?, val inset: Boolean, val aspect: Float)
+
+/**
+ * Redraws a logo for a dark tile as it is loaded, away from the main thread: dark lettering
+ * turned light, white paper taken away. Coil keeps the result, so each logo is redrawn once.
+ */
+object LogoDressing : Transformation() {
+    override val cacheKey = "airwave-logo-dress-1"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val w = input.width
+        val h = input.height
+        if (w < 2 || h < 2 || w.toLong() * h > 1_200_000) return input // (logos are decoded at the size of their tile, so this is never near)
+        val px = IntArray(w * h)
+        input.getPixels(px, 0, w, 0, 0, w, h)
+        val verdict = LogoDress.read(px, w, h)
+        if (verdict.kind != LogoDress.Kind.Ink && verdict.kind != LogoDress.Kind.Paper) return input
+        LogoDress.dress(px, w, h, verdict)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
+    }
+}
+
 object LogoTones {
-    val LightPlate = 0xFFF1ECDF.toInt()
-    val DarkPlate = 0xFF17373A.toInt()
-    private val cache = LruCache<String, Int>(6000)
+    private val Plain = LogoTone(null, false, 1f)
+    private val cache = LruCache<String, LogoTone>(6000)
     private val vivid = LruCache<String, Int>(6000)
 
-    fun peek(url: String?): Int? = url?.let { cache.get(it) }
+    fun peek(url: String?): LogoTone? = url?.let { cache.get(it) }
 
     /** The logo's own strongest colour, once the logo has been seen; null for a grey one. */
     fun vivid(url: String?): Int? = url?.let { vivid.get(it) }?.takeIf { it != 0 }
 
-    fun remember(url: String, bitmap: Bitmap): Int {
-        val tone = runCatching { toneOf(bitmap) }.getOrDefault(DarkPlate)
+    fun remember(url: String, bitmap: Bitmap): LogoTone {
+        val tone = runCatching { toneOf(bitmap) }.getOrDefault(Plain)
         cache.put(url, tone)
         vivid.put(url, runCatching { vividOf(bitmap) }.getOrDefault(0))
         return tone
@@ -75,34 +108,33 @@ object LogoTones {
         return android.graphics.Color.rgb((red[best] / by).toInt(), (green[best] / by).toInt(), (blue[best] / by).toInt())
     }
 
-    fun toneOf(bitmap: Bitmap): Int {
+    /**
+     * The tile for a logo already made fit for one. Read from a few pixels round its edge: the
+     * same colour all the way round, corners included, is a ground of its own. A dark one is
+     * carried to the tile's edge; a bright one, or a picture with no see-through part, stays a card.
+     */
+    fun toneOf(bitmap: Bitmap): LogoTone {
         val w = bitmap.width
         val h = bitmap.height
-        if (w < 4 || h < 4) return DarkPlate
-        val corners = intArrayOf(bitmap.getPixel(1, 1), bitmap.getPixel(w - 2, 1), bitmap.getPixel(1, h - 2), bitmap.getPixel(w - 2, h - 2))
-        if (corners.all { it ushr 24 > 245 } && corners.all { near(it, corners[0]) }) {
-            return corners[0] or (0xFF shl 24) // finished artwork: carry its own background to the plate edge
+        if (w < 4 || h < 4) return Plain
+        val aspect = w.toFloat() / h
+        val g = LogoDress.GRID
+        fun at(gx: Int, gy: Int) = bitmap.getPixel(((gx + 0.5f) * w / g).toInt().coerceIn(0, w - 1), ((gy + 0.5f) * h / g).toInt().coerceIn(0, h - 1))
+        val ring = ArrayList<Int>(4 * g)
+        for (i in 0 until g) { ring.add(at(i, 0)); ring.add(at(i, g - 1)) }
+        for (i in 1 until g - 1) { ring.add(at(0, i)); ring.add(at(g - 1, i)) }
+        fun middle(shift: Int): Int { val v = ring.map { it shr shift and 0xFF }.sorted(); return (v[v.size / 2 - 1] + v[v.size / 2]) / 2 }
+        val r = middle(16); val gr = middle(8); val b = middle(0)
+        fun near(p: Int) = p ushr 24 > 230 && Math.abs((p shr 16 and 0xFF) - r) + Math.abs((p shr 8 and 0xFF) - gr) + Math.abs((p and 0xFF) - b) < 31
+        val corners = listOf(at(0, 0), at(g - 1, 0), at(0, g - 1), at(g - 1, g - 1)).count { near(it) }
+        if (corners == 4 && ring.count { near(it) } >= 0.75 * ring.size) {
+            val dark = LogoDress.shows(r / 255.0, gr / 255.0, b / 255.0) <= 0.3
+            return if (dark) LogoTone(android.graphics.Color.rgb(r, gr, b), false, aspect) else LogoTone(null, true, aspect)
         }
-        var sum = 0.0
-        var weight = 0.0
-        val steps = 12
-        for (gy in 0 until steps) for (gx in 0 until steps) {
-            val p = bitmap.getPixel(((gx + 0.5f) * w / steps).toInt(), ((gy + 0.5f) * h / steps).toInt())
-            val a = (p ushr 24) / 255.0
-            if (a > 0.3) {
-                sum += a * luminance(p)
-                weight += a
-            }
+        for (gy in 0 until 12) for (gx in 0 until 12) {
+            if (bitmap.getPixel(((gx + 0.5f) * w / 12).toInt(), ((gy + 0.5f) * h / 12).toInt()) ushr 24 < 230) return LogoTone(null, false, aspect)
         }
-        if (weight < 1.0) return DarkPlate
-        return if (sum / weight < 0.45) LightPlate else DarkPlate
-    }
-
-    private fun luminance(p: Int) = (0.2126 * (p shr 16 and 0xFF) + 0.7152 * (p shr 8 and 0xFF) + 0.0722 * (p and 0xFF)) / 255.0
-
-    private fun near(a: Int, b: Int): Boolean {
-        val d = Math.abs((a shr 16 and 0xFF) - (b shr 16 and 0xFF)) + Math.abs((a shr 8 and 0xFF) - (b shr 8 and 0xFF)) + Math.abs((a and 0xFF) - (b and 0xFF))
-        return d < 24
+        return LogoTone(null, true, aspect) // a picture with no see-through part
     }
 }
 
@@ -134,18 +166,25 @@ fun LogoPlate(channel: Channel, modifier: Modifier = Modifier) {
             Txt(initials(channel.name), style = Type.heading.copy(fontSize = (maxHeight.value * 0.36f).sp), color = Palette.Cotton.copy(alpha = 0.92f), maxLines = 1)
         }
     } else {
-        // The dark plate is the look's own; a logo's carried background and the pale plate stay as they are.
-        val plate = tone?.takeIf { it != LogoTones.DarkPlate }?.let(::Color) ?: Palette.tones.plate
+        // The tile is dark in every look. A logo with a dark ground of its own lends it to the whole tile.
+        val plate = tone?.ground?.let(::Color) ?: Palette.tones.plate
+        val context = LocalPlatformContext.current
+        val request = remember(url) { ImageRequest.Builder(context).data(url).transformations(LogoDressing).build() }
         BoxWithConstraints(modifier.background(plate).sheen(), contentAlignment = Alignment.Center) {
+            val wide = maxWidth * 0.74f
+            val high = maxHeight * 0.72f
+            val card = tone?.takeIf { it.inset }
             AsyncImage(
-                model = url,
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(horizontal = maxWidth * 0.13f, vertical = maxHeight * 0.14f),
+                // A picture with its own ground sits on the tile as a small card with rounded corners, so it is sized to itself.
+                modifier = if (card != null) Modifier.sizeIn(maxWidth = wide, maxHeight = high).aspectRatio(card.aspect, matchHeightConstraintsFirst = card.aspect < wide / high).clip(RoundedCornerShape(4.dp))
+                else Modifier.fillMaxSize().padding(horizontal = (maxWidth - wide) / 2, vertical = (maxHeight - high) / 2),
                 onSuccess = { state ->
                     if (tone == null) {
                         val bitmap = (state.result.image as? BitmapImage)?.bitmap
-                        tone = if (bitmap != null) LogoTones.remember(url, bitmap) else LogoTones.DarkPlate
+                        tone = if (bitmap != null) LogoTones.remember(url, bitmap) else LogoTone(null, false, 1f)
                     }
                 },
                 onError = { failed = true },

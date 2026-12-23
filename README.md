@@ -48,10 +48,13 @@
 - **Your language and country first.** Home opens on one language, then one country, then the
   world. It starts as Malayalam and India; Settings changes both. Movies, music and entertainment
   lead every list.
-- **Three looks, chosen in Settings.** Glass, the default: see-through panels over soft light that
-  takes its colour from the channel you are on. Pure black: flat, for OLED screens and older TVs.
-  Backwater: the original teal evening. Screens, the highlight and the lists move smoothly, and
-  "Animations" turns that down to the essentials.
+- **Three looks, chosen in Settings.** Pure black, the default: flat and true black, at home on
+  OLED screens and easy on older TVs. Glass: see-through panels over soft light that takes its
+  colour from the channel you are on. Backwater: the original teal evening. Screens, the highlight
+  and the lists move smoothly, and "Animations" turns that down to the essentials.
+- **Every logo on a dark tile.** No white boxes in a dark room. A logo drawn in black has its
+  lettering turned light, one drawn on white paper loses the paper, and colours stay as the
+  channel chose them.
 - **Hide what you don't watch.** Whole categories in Settings, a single channel from the player.
   A channel that failed to play on your device is drawn faint for three days, or left out if you
   prefer.
@@ -217,7 +220,7 @@ language and country. In the browser, `?` lists every key.
 | Setting | What it does |
 |---|---|
 | Check for changes now | Asks iptv-org for the list again, without waiting for the next check |
-| Look | Glass, Pure black or Backwater. Each is tried on as you choose it |
+| Look | Pure black, Glass or Backwater. Each is tried on as you choose it |
 | Animations | On, or fewer: screens and the highlight then change at once. The device's own "remove animations" setting is respected either way |
 | Language on top, Country | What Home opens on. Either can be "None" |
 | Categories | Hides whole categories from every list, the Adult category included |
@@ -351,7 +354,30 @@ The Glass look is built to cost the same as a flat one:
   at all while the highlight is travelling.
 - What moves is a scale, a slide or a fade of something already drawn. The highlight is drawn
   around a card that keeps its size, so nothing is laid out again when it arrives or leaves.
-- On a device Android calls low on memory, a first start wears Pure black with fewer animations.
+- On a device Android calls low on memory, a first start has fewer animations.
+
+### Logos on dark tiles
+
+Channel logos come in every shape: dark marks on nothing, white marks on nothing, artwork on white
+paper, pictures with a ground of their own. A tile is dark in every look, so each logo is looked at
+once and made to fit (`ui/LogoDress.kt`, and the same rules in `web/tv/logo.js`):
+
+| The logo | What happens |
+|---|---|
+| Shows well already | Left alone |
+| Has dark lettering that would vanish | The dark parts turn light. Colours stay; a dark colour is brightened. Black lettering on a bright badge stays black |
+| Is drawn on white paper | The paper is taken away, and what was dark on it turns light |
+| Has a dark ground of its own | The tile takes that colour, so the artwork runs to its edge |
+| Is a picture, or has a bright ground | Shown whole, as a small card on the dark tile |
+
+None of this is done where it could hold up a key press. On Android a logo is redrawn as it is
+loaded, off the main thread, and Coil keeps the result. In the browser a worker does it
+(`web/tv/logo-worker.js`), and what was found is remembered between visits, so most logos are
+simply shown the next time.
+
+The browser has one limit the app does not. A page may only read a picture's pixels if the host
+allows it. The hosts behind about nine logos in ten do; a logo from any other host is shown as it
+comes, with a thin rim of light so that a dark one can still be seen.
 
 In the browser the same pass made the lists quicker than before in every look: rows far from view
 are no longer drawn, logos are fetched a row at a time instead of being watched one by one, long
@@ -498,7 +524,8 @@ app/src/main/
       Theme.kt                   the three looks, the light behind the page, how things move, sizes
       Components.kt              cards, buttons, remote and touch handling
       Glyphs.kt                  the player's own icons
-      Logo.kt                    logo plates that adapt to each logo
+      Logo.kt                    the tile a logo sits on, and its initials when it has none
+      LogoDress.kt               how a logo is made to fit a dark tile (the same rules as web/tv/logo.js)
       Screens.kt                 Home, Browse, Favourites, Search
       Settings.kt                Settings and its lists of choices
       UpdatePrompt.kt            the offer of a new version
@@ -521,9 +548,10 @@ web/
     app.js                       fetching the lists, screens, remote and keyboard focus
     catalog.js                   merges the lists and decides what goes where (as CatalogBuilder.kt)
     player.js                    playback, link choice, backup links, keys while watching
+    logo.js, logo-worker.js      how a logo is made to fit a dark tile (as LogoDress.kt), done off the page's thread
     sw.js, manifest.webmanifest  what makes it installable and usable offline
     vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves
-  test/                          tests for catalog.js and the stream check
+  test/                          tests for catalog.js, logo.js and the stream check
 scripts/
   build-web.mjs                  assembles public/ for Vercel
   serve-web.mjs                  a local server for public/

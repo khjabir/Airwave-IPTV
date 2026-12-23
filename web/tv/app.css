@@ -1,5 +1,5 @@
 /* Airwave IPTV, web. The same three looks as the Android app, chosen in Settings:
-   Glass (the one a first visit wears), Pure black, and Backwater, the original.
+   Pure black (the one a first visit wears), Glass, and Backwater, the original.
 
    What moves here is a fade, a slide or a change of size of something already drawn. Nothing is
    blurred while it scrolls except one strip, and that only where the device is up to it. */
@@ -17,7 +17,6 @@
 :root {
   /* In every look: kasavu gold for whatever is selected, cotton for text. */
   --gold: #e8bc5e; --cotton: #f4efe2; --coral: #e2553f; --ink: #0a1c1f;
-  --plate-light: #f1ecdf;
 
   /* Glass: see-through panels, lit along the top, over soft light. */
   --night: #06090d; --deep: rgba(255, 255, 255, 0.04); --reed: rgba(255, 255, 255, 0.08); --reed-hi: rgba(255, 255, 255, 0.15);
@@ -31,6 +30,7 @@
   --head: rgba(6, 9, 13, 0.72);              /* the strip the rows scroll under */
   --halo: 0 0 1.4rem 0.2rem rgba(232, 188, 94, 0.3); /* the glow round the gold ring */
   --corner: rgba(232, 188, 94, 0.1);         /* a trace of gold from the far corner */
+  --plate: linear-gradient(rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.06) 55%); /* the tile a logo sits on: dark in every look */
 
   --fast: 120ms; --base: 220ms; --slow: 520ms;
   --settle: cubic-bezier(0.2, 0, 0, 1);      /* starts briskly, comes to rest gently */
@@ -45,13 +45,13 @@ html[data-look="black"] {
   --night: #000; --deep: #0b0b0c; --reed: #18191b; --reed-hi: #26282b;
   --mist: #a9adb2; --dusk: #74787d; --hair: rgba(255, 255, 255, 0.12); --lit: transparent;
   --sheet: rgba(11, 11, 12, 0.96); --chip: rgba(16, 17, 18, 0.86); --round: rgba(24, 25, 27, 0.86); --scrim: rgba(0, 0, 0, 0.92);
-  --veil: rgba(0, 0, 0, 0.9); --head: #000; --halo: 0 0 0 0 transparent; --corner: transparent;
+  --veil: rgba(0, 0, 0, 0.9); --head: #000; --halo: 0 0 0 0 transparent; --corner: transparent; --plate: #18191b;
 }
 html[data-look="backwater"] {
   --night: #0a1c1f; --deep: #0e2528; --reed: #17373a; --reed-hi: #22494c;
   --mist: #a6bbb7; --dusk: #6f8a87; --hair: rgba(255, 255, 255, 0.08); --lit: transparent;
   --sheet: rgba(14, 37, 40, 0.96); --chip: rgba(14, 37, 40, 0.88); --round: rgba(23, 55, 58, 0.85); --scrim: rgba(6, 18, 20, 0.92);
-  --veil: rgba(10, 28, 31, 0.9); --head: #0a1c1f; --halo: 0 0 0 0 transparent; --corner: transparent;
+  --veil: rgba(10, 28, 31, 0.9); --head: #0a1c1f; --halo: 0 0 0 0 transparent; --corner: transparent; --plate: #17373a;
 }
 /* "Animations: fewer" in Settings, or the device's own request for less motion: changes simply happen. */
 html[data-motion="less"] { --fast: 0s; --base: 0s; --slow: 0s; }
@@ -190,10 +190,14 @@ html[data-look="glass"] .light { display: block; }
 .grid .card { width: auto; }
 .plate {
   display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
-  aspect-ratio: 16 / 9; width: 100%; border-radius: 0.625rem; background: var(--plate-light);
-  box-shadow: inset 0 0 0 1px var(--hair); transition: --lift var(--fast) var(--settle), box-shadow var(--fast) var(--settle);
+  aspect-ratio: 16 / 9; width: 100%; border-radius: 0.625rem; background: var(--plate);
+  box-shadow: inset 0 1px 0 var(--lit), inset 0 0 0 1px var(--hair); transition: --lift var(--fast) var(--settle), box-shadow var(--fast) var(--settle);
 }
 .plate img { max-width: 74%; max-height: 72%; object-fit: contain; }
+.plate img.unread { visibility: hidden; }         /* arrived, but not yet looked at: see plate() in app.js. It simply appears: a fade on every logo would mean a layer for each */
+.plate.inset img, .plate.as-is img { border-radius: 0.3rem; } /* a picture with its own ground sits on the tile as a small card */
+/* A logo whose host will not let it be read cannot be redrawn, so a dark one gets a thin rim of light to be seen by. */
+html:not(.lite) .plate.as-is img { filter: drop-shadow(0 0 0.09rem rgba(255, 255, 255, 0.6)); }
 .plate.initials { color: rgba(244, 239, 226, 0.92); font-family: "Anek Wide", "Anek", sans-serif; font-weight: 600; font-size: 1.7rem; }
 .plate.big { width: 15rem; font-size: 2.6rem; border-radius: 0.9rem; }
 .plate .heart {

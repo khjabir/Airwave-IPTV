@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Airwave IPTV</title>
   <meta name="description" content="Live TV in your browser, from the public iptv-org channel list. Works with a TV remote, a keyboard, a mouse or a finger.">
-  <meta name="theme-color" content="#06090D">
+  <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,10 +17,10 @@
        "lite" marks TVs and small devices, which get every look without the one frosted strip. -->
   <script>
     (function () {
-      var d = document.documentElement, look = "glass";
+      var d = document.documentElement, look = "black";
       try {
         var saved = JSON.parse(localStorage.getItem("airwave.look"));
-        if (saved === "black" || saved === "backwater") look = saved;
+        if (saved === "glass" || saved === "backwater") look = saved;
         if (localStorage.getItem("airwave.motion") === "false") d.dataset.motion = "less";
       } catch (e) {}
       d.dataset.look = look;

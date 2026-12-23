@@ -11,6 +11,7 @@ import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import coil3.request.transformations
 import com.airwave.iptv.data.Catalog
 import com.airwave.iptv.data.CatalogBuilder
 import com.airwave.iptv.data.Channel
@@ -51,7 +52,9 @@ object TestData {
             override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
                 val url = chain.request.data as? String
                 val file = if (dir != null && url != null) File(dir, sha1(url)) else null
-                val bitmap = file?.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+                var bitmap = file?.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+                // As the app's own loader would: the logo is made fit for a dark tile on its way in.
+                if (bitmap != null) for (step in chain.request.transformations) bitmap = step.transform(bitmap!!, coil3.size.Size.ORIGINAL)
                 return if (bitmap != null) SuccessResult(bitmap.asImage(), chain.request, DataSource.DISK)
                 else ErrorResult(null, chain.request, IOException("no local logo"))
             }

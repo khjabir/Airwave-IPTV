@@ -128,7 +128,7 @@ val Look.detail: String get() = when (this) {
  * changing [tones] redresses the whole app at once.
  */
 object Palette {
-    var tones by mutableStateOf(GlassTones)
+    var tones by mutableStateOf(BlackTones)
         internal set
 
     val Night: Color get() = tones.night
