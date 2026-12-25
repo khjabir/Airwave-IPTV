@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar and notification mark: the pennant, in one colour as Android asks. -->
+<!-- Status bar and notification mark, in one colour as Android asks. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M5,3.2c0,-0.5 0.5,-0.9 1,-0.7l13.6,5.9c1.2,0.5 1.2,2.2 0,2.7L6,17c-0.5,0.2 -1,-0.2 -1,-0.7V3.2zM5,19.2l8,-3.4v2.1l-7,3c-0.5,0.2 -1,-0.2 -1,-0.7V19.2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2.71,14.13L2.71,4.48A2.98,2.98 0 0 1 7.19,1.9L16.87,7.48C15.92,7.57 14.99,7.84 14.09,8.24C13.2,8.64 12.34,9.16 11.51,9.73C10.67,10.3 9.87,10.92 9.08,11.49C8.29,12.07 7.52,12.61 6.78,13.04C6.04,13.47 5.34,13.79 4.67,13.97C4,14.15 3.36,14.2 2.71,14.13Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2.71,16.53C3.82,16.61 4.93,16.43 5.99,16.05C7.05,15.67 8.06,15.09 9.03,14.44C10.01,13.8 10.95,13.07 11.86,12.41C12.77,11.74 13.65,11.14 14.49,10.7C15.34,10.26 16.12,9.98 16.88,9.88C17.63,9.78 18.37,9.85 19.15,10.09C19.94,10.34 20.77,10.77 21.65,11.33A2.98,2.98 0 0 1 20.23,14.58L7.19,22.1A2.98,2.98 0 0 1 2.71,19.52Z" />
 </vector>

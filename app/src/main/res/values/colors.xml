@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- What shows for an instant before the first screen is drawn: dark enough for every look. -->
+    <!-- What shows for an instant before the first screen is drawn: each look's own page colour (Tones.night in ui/Theme.kt). -->
     <color name="night">#000000</color>
+    <color name="night_glass">#06090D</color>
+    <color name="night_backwater">#0A1C1F</color>
 </resources>

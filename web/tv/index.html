@@ -37,6 +37,21 @@
 <body>
   <div class="light" aria-hidden="true"></div>
   <div class="light" aria-hidden="true"></div>
+  <!-- On screen from the first paint until there are channels to show. The mark is a play arrow with one
+       wave through it, and the wave travels: a line in the page's own colour slides over the arrow, which
+       the graphics chip does alone while the page is busy reading the list. The name is drawn, not
+       typed, so it does not wait for a font. -->
+  <div class="splash" id="splash" role="status" aria-label="Airwave IPTV is loading">
+    <div class="s-mark" aria-hidden="true">
+      <svg class="s-arrow" viewBox="28 24 56 60"><defs><linearGradient id="s-gold" gradientUnits="userSpaceOnUse" x1="30" y1="26" x2="78" y2="84"><stop offset="0" stop-color="#FFDD8A"/><stop offset=".55" stop-color="#F0B445"/><stop offset="1" stop-color="#E08A2A"/></linearGradient></defs><path fill="url(#s-gold)" d="M30.5,33.84A8,8 0 0 1 42.49,26.91L77.47,47.07A8,8 0 0 1 77.47,60.93L42.49,81.09A8,8 0 0 1 30.5,74.16Z"/></svg>
+      <svg class="s-wave" viewBox="-48.522 24 132.522 60" preserveAspectRatio="none"><path fill="none" stroke-width="6.4" d="M-54.52,60.14C-51.99,61.51 -49.45,62.47 -46.92,62.83C-44.38,63.19 -41.84,62.96 -39.31,62.18C-36.77,61.4 -34.24,60.08 -31.7,58.45C-29.17,56.82 -26.63,54.9 -24.1,53.03C-21.56,51.17 -19.03,49.38 -16.49,47.98C-13.95,46.59 -11.42,45.6 -8.88,45.21C-6.35,44.81 -3.81,45 -1.28,45.75C1.26,46.5 3.79,47.8 6.33,49.41C8.86,51.02 11.4,52.93 13.94,54.8C16.47,56.67 19.01,58.47 21.54,59.89C24.08,61.31 26.61,62.33 29.15,62.76C31.68,63.19 34.22,63.03 36.76,62.32C39.29,61.6 41.83,60.33 44.36,58.74C46.9,57.15 49.43,55.24 51.97,53.37C54.5,51.5 57.04,49.68 59.57,48.24C62.11,46.8 64.65,45.75 67.18,45.28C69.72,44.82 72.25,44.94 74.79,45.62C77.32,46.3 79.86,47.54 82.39,49.12C84.93,50.69 87.46,52.59 90,54.46"/></svg>
+    </div>
+    <div class="s-words">
+      <svg class="s-name" viewBox="0 -80 624 104" aria-hidden="true"><path d="M1.7 0 25.2 -63.9H45.9L69.3 0H55.1L36.2 -55.1H34.9L15.8 0ZM18.2 -16.2V-27.2H52.7V-16.2ZM77.4 0V-48.6H90.9V0ZM84.1 -54.8Q80.2 -54.8 78.4 -56.6Q76.6 -58.4 76.6 -61.4V-61.7Q76.6 -64.7 78.4 -66.5Q80.2 -68.2 84.1 -68.2Q88 -68.2 89.8 -66.5Q91.7 -64.7 91.7 -61.7V-61.4Q91.7 -58.3 89.8 -56.6Q88 -54.8 84.1 -54.8ZM116.8 -27.1 113.8 -35.6H116.8Q118.4 -42.1 122.5 -45.8Q126.7 -49.5 133.8 -49.5Q135.5 -49.5 136.9 -49.2Q138.2 -49 139.4 -48.6L140.2 -35.7Q138.8 -36.1 137 -36.4Q135.2 -36.6 133.2 -36.6Q127.2 -36.6 123 -34.1Q118.8 -31.7 116.8 -27.1ZM103.7 0V-48.6H116.8L116.2 -32.7L117.2 -32.4V0ZM156.5 0 143.6 -48.6H157.6L166.6 -9.6H167.6L176.5 -47.2H193.9L203 -9.6H203.9L213 -48.6H226.9L214 0H194.5L187.5 -30.2L185.7 -37.5H184.9L183.1 -30.2L176.1 0ZM268.6 0 269.1 -12.8 268.8 -14.4V-27.7L268.7 -29.8Q268.7 -34.6 265.6 -37Q262.4 -39.4 255.4 -39.4Q249.4 -39.4 244.3 -37.9Q239.1 -36.5 234.7 -34.5L236 -45.1Q238.5 -46.3 241.8 -47.4Q245 -48.6 249 -49.2Q253 -50 257.7 -50Q264.7 -50 269.4 -48.4Q274.1 -46.8 276.8 -44Q279.6 -41.1 280.8 -37.2Q282 -33.4 282 -28.9V0ZM249.4 1.3Q241.1 1.3 236.6 -2.4Q232.2 -6.1 232.2 -12.9V-13.9Q232.2 -21.4 237.4 -24.8Q242.6 -28.2 253.3 -29.4L269.9 -31L270.4 -22.8L254.7 -21.1Q249.6 -20.5 247.5 -19.1Q245.4 -17.8 245.4 -15V-14.6Q245.4 -12 247.5 -10.5Q249.5 -9 253.9 -9Q258.1 -9 261.1 -10.2Q264.2 -11.5 266.2 -13.5Q268.2 -15.5 269 -17.9L271 -11.1H268.5Q267.6 -7.7 265.4 -4.9Q263.3 -2.1 259.4 -0.4Q255.6 1.3 249.4 1.3ZM317.6 -9 330.6 -48.6H344.7L327.6 0H306.1L288.8 -48.6H303L316.2 -9ZM378.2 1.5Q364 1.5 357.1 -4.7Q350.1 -10.9 350.1 -22.4V-26.2Q350.1 -37.6 356.7 -43.9Q363.3 -50.2 375.9 -50.2Q384.4 -50.2 390 -47.4Q395.7 -44.7 398.5 -39.6Q401.4 -34.6 401.4 -27.7V-26.6Q401.4 -24.9 401.2 -23.1Q401.1 -21.4 400.8 -20H388.4Q388.6 -22.2 388.7 -24.4Q388.8 -26.6 388.8 -28.4Q388.8 -32.1 387.3 -34.7Q385.9 -37.2 383 -38.6Q380.2 -40 375.9 -40Q369.4 -40 366.2 -36.9Q363.1 -33.8 363.1 -28.2V-25.2L363.2 -23.8V-20.8Q363.2 -18.4 364 -16.3Q364.8 -14.2 366.7 -12.6Q368.6 -11 372 -10.1Q375.4 -9.2 380.6 -9.2Q386 -9.2 391 -10.3Q395.9 -11.5 400.6 -13.6L399.3 -3.2Q395.3 -1 390 0.2Q384.8 1.5 378.2 1.5ZM356.8 -20V-28.7H398.1V-20Z"/><path class="s-gold" d="M448.5 0H438.4V-63.9H448.5ZM469.4 -20.5V-28.8H487Q493 -28.8 495.7 -31.8Q498.5 -34.8 498.5 -40.1V-44.4Q498.5 -49.9 495.8 -52.8Q493.1 -55.7 487.1 -55.7H469.3V-63.9H487.3Q498.3 -63.9 503.4 -58.8Q508.5 -53.8 508.5 -44.7V-39.8Q508.5 -30.7 503.4 -25.6Q498.3 -20.5 487.3 -20.5ZM462.8 0V-63.9H472.6V-26.4L472.7 -21.9V0ZM534.2 0V-62.2H544.3V0ZM515.5 -55.5V-63.9H563.1V-55.5ZM587.2 0 568.2 -63.9H578.8L594.5 -7.6H595.6L611.4 -63.9H621.9L602.9 0Z"/></svg>
+      <p class="s-note">Fetching the channel list</p>
+    </div>
+  </div>
+
   <div class="app" id="app">
     <nav class="rail" id="rail" data-group aria-label="Sections">
       <a class="brand" href="/" title="About Airwave IPTV" aria-label="About Airwave IPTV"><img src="/assets/icons/mark.png" alt=""></a>
@@ -47,7 +62,7 @@
       <button class="tab" data-focus data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg><span>Settings</span></button>
     </nav>
     <main class="content" id="content">
-      <div class="boot" id="boot"><div class="spinner"></div><p id="boot-text">Fetching the channel list</p></div>
+      <div class="boot" id="boot"></div>
     </main>
   </div>
 
@@ -109,7 +124,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" hidden></div>
-  <noscript><p style="padding:2rem">Airwave IPTV needs JavaScript to load the channel list.</p></noscript>
+  <noscript><style>.splash { display: none; }</style><p style="padding:2rem">Airwave IPTV needs JavaScript to load the channel list.</p></noscript>
   <script type="module" src="/tv/app.js"></script>
 </body>
 </html>

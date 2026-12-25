@@ -93,6 +93,34 @@ svg { fill: currentColor; }
 html[data-look="glass"] .light { display: block; }
 .light.on { opacity: 1; }
 
+/* ----------------------------------------------------------------- splash */
+
+/* Over everything until there are channels, then it dissolves. It takes no press or touch as it goes. */
+.splash {
+  position: fixed; inset: 0; z-index: 60; background: var(--night);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity 420ms var(--settle);
+}
+.splash.gone { opacity: 0; pointer-events: none; }
+.s-mark { position: relative; width: 7rem; height: 7.5rem; margin-left: -0.5rem; overflow: hidden; } /* 56 by 60 units, as the Android app draws it; the margin puts its optical middle in the middle */
+.s-arrow { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The line is one wavelength longer than the mark is wide, so by the time it has moved that far it looks as it did at the start. */
+.s-wave { position: absolute; top: 0; left: -136.646%; width: 236.646%; height: 100%; stroke: var(--night); will-change: transform; animation: s-travel 2s linear infinite; } /* one animation, not two in turn: with two the browser would run them itself, and falter while it reads the list */
+@keyframes s-travel { from { transform: translateX(0); } to { transform: translateX(57.7428%); } }
+.s-words { display: flex; flex-direction: column; align-items: center; }
+.s-name { width: 10.6rem; margin-top: 1.5rem; fill: #f7f2e6; animation: s-name 360ms var(--settle) both; }
+.s-gold { fill: #f0b445; }
+@keyframes s-name { from { opacity: 0; transform: translateY(0.5rem); } }
+.s-note { height: 1.5rem; margin-top: 0.9rem; color: var(--mist); animation: s-note 360ms linear 1.6s both; } /* only a wait worth explaining gets to say this */
+@keyframes s-note { from { opacity: 0; } }
+/* The mark and the name clear first, so they never lie half-seen over the channels. */
+.s-mark, .s-words { transition: opacity 200ms linear, transform 420ms var(--settle); }
+.splash.gone .s-mark { opacity: 0; transform: scale(1.14); }
+.splash.gone .s-words { opacity: 0; }
+html[data-motion="less"] .splash, html[data-motion="less"] .splash * { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .splash, .splash * { animation: none !important; transition: none !important; } }
+html .splash .s-note { animation: s-note 360ms linear 1.6s both !important; } /* a wait is explained at the same moment either way */
+
 /* ------------------------------------------------------------------ shell */
 
 .app { position: relative; z-index: 1; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); height: 100vh; height: 100dvh; }

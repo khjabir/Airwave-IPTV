@@ -13,7 +13,9 @@ import com.airwave.iptv.ui.backdrop
 import com.airwave.iptv.ui.LocalScreenBack
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Toast
@@ -22,6 +24,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -72,6 +75,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Look
 import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.RepoState
 import com.airwave.iptv.data.UserStore
@@ -92,7 +96,7 @@ import com.airwave.iptv.ui.PillButton
 import com.airwave.iptv.ui.PressState
 import com.airwave.iptv.ui.SearchScreen
 import com.airwave.iptv.ui.SettingsScreen
-import com.airwave.iptv.ui.Spinner
+import com.airwave.iptv.ui.Splash
 import com.airwave.iptv.ui.Txt
 import com.airwave.iptv.ui.Type
 import com.airwave.iptv.ui.openYouTube
@@ -101,6 +105,8 @@ import com.airwave.iptv.ui.requestWhenReady
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_Airwave) // the launch window's picture has done its work: from here on the app draws the splash
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) takeOverFromLaunchScreen()
         enableEdgeToEdge(SystemBarStyle.dark(AndroidColor.TRANSPARENT), SystemBarStyle.dark(AndroidColor.TRANSPARENT))
         super.onCreate(savedInstanceState)
         setContent { AirwaveTheme { MainScreen() } }
@@ -111,6 +117,31 @@ class MainActivity : ComponentActivity() {
         Repo.refreshIfStale() // a TV app can stay open for days; pick up list changes without a restart
         Updates.check(this) // asks the project's page at most once a day
     }
+
+    override fun onStop() {
+        super.onStop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) rememberLookForLaunch()
+    }
+
+    /** Android 12 and later: its launch screen gives way at once to the same mark in the app's splash, or fades when the channels are here already. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun takeOverFromLaunchScreen() {
+        val splashFollows = Repo.state.value.catalog == null
+        splashScreen.setOnExitAnimationListener { view ->
+            if (splashFollows || !UserStore.motion.value) view.remove()
+            else view.animate().alpha(0f).setDuration(Motion.BASE.toLong()).withEndAction { view.remove() }.start()
+        }
+    }
+
+    /** The launch screen is drawn before the app runs, so Android has to be told beforehand which look's colour to use. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun rememberLookForLaunch() = splashScreen.setSplashScreenTheme(
+        when (UserStore.look.value) {
+            Look.Black -> Resources.ID_NULL // the one in the manifest
+            Look.Glass -> R.style.Theme_Airwave_Launch_Glass
+            Look.Backwater -> R.style.Theme_Airwave_Launch_Backwater
+        },
+    )
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -178,27 +209,38 @@ fun MainContent(
     ask: Ask? = null,
     onAnswered: () -> Unit = {},
 ) {
+    val failed = state.error != null && !state.refreshing
+    Box(Modifier.fillMaxSize().backdrop()) {
+        MainPages(state, failed, favouriteIds, recentIds, actions, ask, onAnswered)
+        Splash(waiting = state.catalog == null && !failed) // over the pages, which are built and ready beneath it as it goes
+    }
+}
+
+@Composable
+private fun MainPages(
+    state: RepoState,
+    failed: Boolean,
+    favouriteIds: List<String>,
+    recentIds: List<String>,
+    actions: Actions,
+    ask: Ask?,
+    onAnswered: () -> Unit,
+) {
     val d = LocalDimens.current
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var searchFor by rememberSaveable { mutableStateOf<String?>(null) }
     val catalog = state.catalog
 
-    Box(Modifier.fillMaxSize().backdrop().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         if (catalog == null) {
-            if (state.error != null && !state.refreshing) {
-                Notice("Can't load channels", state.error, Modifier.fillMaxSize()) {
+            if (failed) {
+                Notice("Can't load channels", state.error.orEmpty(), Modifier.fillMaxSize()) {
                     val retry = remember { FocusRequester() }
                     PillButton("Try again", onClick = actions.refresh, icon = Icons.Filled.Refresh, modifier = Modifier.focusRequester(retry))
                     if (d.isTv) LaunchedEffect(Unit) { retry.requestWhenReady() }
                 }
-            } else {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spinner()
-                    Spacer(Modifier.height(16.dp))
-                    Txt("Fetching the channel list", color = Palette.Mist)
-                }
             }
-            return@Box
+            return@Box // while the list is on its way, the splash has the screen
         }
 
         val favourites = remember(catalog, favouriteIds) { favouriteIds.mapNotNull(catalog::channel) }
@@ -327,7 +369,7 @@ private fun Rail(selected: Tab, requesters: Map<Tab, FocusRequester>, onSelect: 
     }
 }
 
-/** The app's mark: a play arrow cut from three airwaves. Drawn once as an image so it matches the icon exactly. */
+/** The app's mark: a play arrow with one wave through it. Drawn once as an image so it matches the icon exactly. */
 @Composable
 fun BrandMark(modifier: Modifier = Modifier) {
     Image(painterResource(R.drawable.brand_mark), contentDescription = null, modifier = modifier)

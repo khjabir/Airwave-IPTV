@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark in Android's own launch window, before the app has drawn anything. ui/Splash.kt draws the
+     same mark at the same size in the same place, with its wave moving, so the one becomes the other
+     without a jump; SplashTest compares the two. 288 dp, as Android 12 and later expect. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path android:pathData="M97,155.43L97,103.69A16,16 0 0 1 120.99,89.82L172.94,119.76C167.83,120.22 162.82,121.69 158.03,123.84C153.23,125.98 148.63,128.79 144.16,131.84C139.69,134.89 135.35,138.19 131.12,141.29C126.89,144.38 122.77,147.27 118.82,149.57C114.86,151.87 111.08,153.58 107.48,154.56C103.89,155.54 100.48,155.82 97,155.43Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="96" android:startY="88" android:endX="192" android:endY="204">
+                <item android:offset="0" android:color="#FFDD8A" />
+                <item android:offset="0.55" android:color="#F0B445" />
+                <item android:offset="1" android:color="#E08A2A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M97,168.29C102.93,168.73 108.91,167.77 114.59,165.72C120.26,163.67 125.67,160.58 130.89,157.11C136.11,153.63 141.15,149.76 146.04,146.2C150.93,142.63 155.67,139.39 160.18,137.02C164.69,134.65 168.92,133.17 172.97,132.63C177.02,132.1 180.95,132.47 185.16,133.78C189.38,135.09 193.85,137.39 198.54,140.39A16,16 0 0 1 190.94,157.86L120.99,198.18A16,16 0 0 1 97,184.31Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="96" android:startY="88" android:endX="192" android:endY="204">
+                <item android:offset="0" android:color="#FFDD8A" />
+                <item android:offset="0.55" android:color="#F0B445" />
+                <item android:offset="1" android:color="#E08A2A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

@@ -7,6 +7,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <!-- Worn only from the tap on the icon until the app's own splash is drawn: see ui/Splash.kt. -->
+    <style name="Theme.Airwave.Launch">
+        <item name="android:windowBackground">@drawable/launch_window</item>
+    </style>
+
     <style name="Theme.Airwave.Player">
         <item name="android:windowBackground">@android:color/black</item>
     </style>

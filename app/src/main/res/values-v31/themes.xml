@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 and later draw a launch screen of their own from these. MainActivity tells Android which
+         of the three to use next time, so the page keeps the colour of the look chosen in Settings. -->
+    <style name="Theme.Airwave.Launch">
+        <item name="android:windowSplashScreenBackground">@color/night</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+        <!-- Also when something other than the launcher opens the app. (Android 13 and later.) -->
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+    <style name="Theme.Airwave.Launch.Glass">
+        <item name="android:windowSplashScreenBackground">@color/night_glass</item>
+    </style>
+    <style name="Theme.Airwave.Launch.Backwater">
+        <item name="android:windowSplashScreenBackground">@color/night_backwater</item>
+    </style>
+</resources>

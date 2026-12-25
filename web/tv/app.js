@@ -205,7 +205,17 @@ async function refresh() {
   return result;
 }
 
+/** There is something to show: the splash dissolves over it. Everything beneath can be used already. */
+function endSplash() {
+  const el = $("splash");
+  if (!el || el.classList.contains("gone")) return;
+  el.classList.add("gone");
+  el.removeAttribute("role"); el.setAttribute("aria-hidden", "true");
+  if (reducedMotion.matches || !state.motion) el.remove(); else setTimeout(() => el.remove(), 600);
+}
+
 function bootError() {
+  endSplash();
   const again = h("button", { class: "pill", data: { focus: "", act: "refresh" }, type: "button" }, icon(ICON.refresh), "Try again");
   $("boot").replaceChildren(h("h2", { class: "heading", text: "No channel list yet" }), h("p", { text: state.error }), again);
   if (state.keys) focus(again);
@@ -1019,7 +1029,7 @@ function apply(built) {
   state.all = built.all; state.at = built.at;
   state.catalog = C.organize(state.all, state.at, effectiveTaste());
   $("boot")?.remove();
-  if (first) { renderAll(); route(true); if (state.keys && !player.isOpen) focusDefault(); }
+  if (first) { renderAll(); route(true); if (state.keys && !player.isOpen) focusDefault(); endSplash(); }
   else keepingFocus(renderAll);
 }
 

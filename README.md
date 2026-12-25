@@ -52,6 +52,8 @@
   OLED screens and easy on older TVs. Glass: see-through panels over soft light that takes its
   colour from the channel you are on. Backwater: the original teal evening. Screens, the highlight
   and the lists move smoothly, and "Animations" turns that down to the essentials.
+- **Opens on its own mark.** The logo is a play arrow with one wave through it; while the channels
+  load, the wave travels. The splash goes the moment there is something to show.
 - **Every logo on a dark tile.** No white boxes in a dark room. A logo drawn in black has its
   lettering turned light, one drawn on white paper loses the paper, and colours stay as the
   channel chose them.
@@ -415,6 +417,22 @@ The Glass look is built to cost the same as a flat one:
   around a card that keeps its size, so nothing is laid out again when it arrives or leaves.
 - On a device Android calls low on memory, a first start has fewer animations.
 
+### The splash
+
+The splash covers real waiting and adds none of its own: there is no minimum time. When the
+channels are ready, Home is built under it with the remote already on the first card, and the
+splash dissolves over it without taking a press or a touch. If the wait passes a second and a half
+it says what it is waiting for, and if the list cannot be fetched it makes way for the message.
+With fewer animations the mark stands still and the splash goes at once.
+
+- **Android** shows a launch window before an app has started. `res/drawable/splash_mark.xml` puts
+  the mark there, and `ui/Splash.kt` takes over with the same mark, same size, same place, now
+  moving; `SplashTest` compares the two pictures. On Android 12 and later the launch window also
+  takes the colour of the look you chose, from the second start on.
+- **The web app** has it in the page itself, so it is there from the first paint. The wave is a line
+  in the page's own colour sliding over the arrow, which the graphics chip does alone: it keeps
+  moving while the page is busy reading 13,000 channels.
+
 ### Logos on dark tiles
 
 Channel logos come in every shape: dark marks on nothing, white marks on nothing, artwork on white
@@ -491,7 +509,7 @@ To change these without rebuilding, host the file somewhere public and put its r
 | Which public programme guides are read | `FILES` in `data/Guide.kt`, and in `web/tv/guide.js` |
 | App name | `app/src/main/res/values/strings.xml` |
 | Colours and type, or a look of your own | `Tones` in `ui/Theme.kt`, and the `data-look` blocks at the top of `web/tv/app.css` |
-| Icon and TV banner | PNGs under `app/src/main/res/mipmap-*`, `drawable-*` |
+| Logo, icon and TV banner | `docs/logo.svg` is the mark itself. The app's copies: PNGs under `app/src/main/res/mipmap-*` and `drawable-*`, `drawable/splash_mark.xml`, `drawable/ic_stat_airwave.xml`, and `Mark` in `ui/Splash.kt`, which draws it moving. The web's: `web/assets/icons/`, and the splash in `web/tv/index.html` |
 
 A fresh install opens for a Malayalam-speaking household, and every viewer can change that in
 Settings. Change the defaults above and your own build starts Tamil-first or Hindi-first; change
@@ -591,6 +609,7 @@ app/src/main/
       Theme.kt                   the three looks, the light behind the page, how things move, sizes
       Components.kt              cards, buttons, remote and touch handling
       Glyphs.kt                  the player's own icons
+      Splash.kt                  the splash: the mark with its wave moving, until there are channels
       Logo.kt                    the tile a logo sits on, and its initials when it has none
       LogoDress.kt               how a logo is made to fit a dark tile (the same rules as web/tv/logo.js)
       Screens.kt                 Home, Browse, Favourites, Search
