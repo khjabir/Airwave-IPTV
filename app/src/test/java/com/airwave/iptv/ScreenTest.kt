@@ -60,6 +60,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.airwave.iptv.data.Catalog
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Guide
 import com.airwave.iptv.data.RepoState
 import com.airwave.iptv.data.UserStore
 import com.airwave.iptv.player.Aspect
@@ -318,6 +319,8 @@ class ScreenTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals("Look", focusedLabel())
         repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        assertEquals("the programme guide's switch comes after the look", "Show what's on", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals("Language on top", focusedLabel())
         shot("tv_settings_home")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -798,6 +801,99 @@ class ScreenTest {
         assertEquals("the remote is on the way out, as before", "Next channel", focusedLabel())
         shot("tv_player_failed_checked")
         rule.runOnUiThread { session.close() }
+    }
+
+    /** An evening's listings around [at], made up. */
+    private fun evening(at: Long): List<Guide.Programme> {
+        val m = 60_000L
+        return listOf(
+            Guide.Programme(at - 20 * m, at + 40 * m, "Evening News", "", "The day's main stories from Kerala and beyond, with reports from the districts and tomorrow's weather.", "News"),
+            Guide.Programme(at + 40 * m, at + 70 * m, "Cinema Diary", "This week's releases", "", "Film"),
+            Guide.Programme(at + 70 * m, at + 130 * m, "Comedy Hour", "", "", ""),
+            Guide.Programme(at + 130 * m, at + 310 * m, "Friday Film: The Long Monsoon", "", "A ferryman takes one last passenger across the backwaters.", "Film"),
+            Guide.Programme(at + 310 * m, at + 340 * m, "Late Headlines", "", "", "News"),
+        )
+    }
+
+    /** Runs [block] at twenty past six on an Indian evening, with the first channel in the row covered by a guide. */
+    private fun atSixTwenty(block: (PlayerSession) -> Unit) {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+        val at = 1_798_200_000_000L + 50 * 60_000L
+        Guide.clock = { at }
+        val session = PlayerSession(ApplicationProvider.getApplicationContext(), firstRow, 0, guideOf = { c -> if (c == firstRow[0]) Guide.Schedule(evening(at), "Broadcast Atlas") else null })
+        try { block(session) } finally {
+            rule.runOnUiThread { session.close() }
+            Guide.clock = System::currentTimeMillis
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+    private fun pass(ms: Long) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); settle() }
+
+    @Test @Config(qualifiers = TV)
+    fun `tv player shows what is on now and next, and its guide page lists the hours ahead`() = atSixTwenty { session ->
+        show(remote = true) { PlayerScreen(session, onExit = {}) }
+        rule.runOnUiThread { session.select(0) }
+        pass(800)
+        assertNotNull("the guide answered for this channel", session.guide)
+        rule.onNodeWithText("Now").assertIsDisplayed()
+        rule.onNodeWithText("Evening News").assertIsDisplayed()
+        rule.onNodeWithText("Cinema Diary").assertIsDisplayed()
+        shot("tv_player_guide_banner")
+
+        rule.runOnUiThread { session.showPanel() }; settle()
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("Pause", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("the guide is one button away", "Guide", focusedLabel())
+        shot("tv_player_guide_panel")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(Menu.Guide, session.menu)
+        assertEquals("the page opens on what is on now", "Evening News", focusedLabel())
+        rule.onNodeWithText("Friday Film: The Long Monsoon").assertIsDisplayed()
+        rule.onNodeWithText("From Broadcast Atlas.", substring = true).assertExists()
+        shot("tv_player_guide")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Cinema Diary", focusedLabel())
+        assertEquals("Down inside the guide does not change channel", 0, session.index)
+
+        rule.runOnUiThread { session.select(1) }
+        pass(800)
+        assertNull("a channel no guide knows shows no programme lines", session.guide)
+        assertEquals(0, rule.onAllNodesWithText("Now").fetchSemanticsNodes().size)
+    }
+
+    @Test @Config(qualifiers = PHONE_LAND)
+    fun `phone player shows what is on under the channel's name, and Options has the guide`() = atSixTwenty { session ->
+        show(remote = false) { PlayerScreen(session, onExit = {}) }
+        rule.runOnUiThread { session.select(0) }
+        pass(800)
+        rule.onNodeWithText("Evening News").assertIsDisplayed()
+        shot("phone_player_guide_banner")
+        rule.onNodeWithTag("picture").performTouchInput { click(Offset(width * 0.5f, height * 0.3f)) }; settle()
+        assertTrue(session.panelVisible)
+        rule.onNodeWithText("Evening News").assertIsDisplayed()
+        shot("phone_player_guide_panel")
+        rule.onNodeWithContentDescription("Options").performClick(); settle()
+        rule.onNodeWithText("Programme guide").assertIsDisplayed()
+        rule.onNodeWithText("Now: Evening News").assertIsDisplayed()
+        rule.onNodeWithText("Programme guide").performClick(); settle()
+        assertEquals(Menu.Guide, session.menu)
+        rule.onNodeWithText("Cinema Diary").assertIsDisplayed()
+        shot("phone_player_guide")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun `settings can switch the programme guide off`() {
+        main(remote = false)
+        rule.onNodeWithText("Settings").performClick(); settle()
+        assertTrue("it starts switched on", UserStore.guide.value)
+        rule.onNodeWithText("Show what's on").performScrollTo().assertIsDisplayed()
+        shot("phone_settings_guide")
+        rule.onNodeWithText("Show what's on").performClick(); settle()
+        assertFalse(UserStore.guide.value)
+        rule.onNodeWithText("Show what's on").performClick(); settle()
+        assertTrue(UserStore.guide.value)
     }
 
     @Test @Config(qualifiers = "w412dp-h420dp-port-xxhdpi")

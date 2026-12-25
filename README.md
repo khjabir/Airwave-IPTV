@@ -62,6 +62,10 @@
   up within hours. No rebuild, no manual playlist import.
 - **Looks for a newer link before giving up.** When none of a channel's links plays, the latest
   list is fetched there and then, and a link that was not tried yet plays by itself.
+- **Shows what is on.** While a channel plays, its name comes with the programme on now and the one
+  after it, and Options lists the hours ahead. The listings come from public programme guides,
+  which know the better-known channels: about one channel in ten, most of the main Malayalam ones
+  among them. A channel no guide knows simply shows nothing. See [Programme guide](#programme-guide).
 - **Picks the best link.** Channels often have several stream addresses. The app checks them just
   before playing, starts with the sharpest one that answers, and falls back to the next if it stops.
 - **A real TV interface.** Side menu, rows that remember where you were, a letter grid for search
@@ -80,11 +84,11 @@
   order, and the recently watched list can be cleared.
 - **Your own additions.** One small file adds a stream, a "Watch on YouTube" button or a channel of
   your own, or hides a channel.
-- **In the browser too.** The same guide runs as a web app with nothing to install, and the
+- **In the browser too.** The same app runs as a web app with nothing to install, and the
   project deploys as a website with a download page for the Android build.
 - **No account, no ads, no tracking.** The app talks to iptv-org, to the logo hosts, to the
-  stream you are watching, and to GitHub once a day to look for a new version. The one exception
-  is casting: see [How it works](#how-it-works).
+  stream you are watching, to the public programme guides, and to GitHub once a day to look for a
+  new version. The one exception is casting: see [How it works](#how-it-works).
 
 ## Screenshots
 
@@ -224,6 +228,7 @@ language and country. In the browser, `?` lists every key.
 | Check for changes now | Asks iptv-org for the list again, without waiting for the next check |
 | Look | Pure black, Glass or Backwater. Each is tried on as you choose it |
 | Animations | On, or fewer: screens and the highlight then change at once. The device's own "remove animations" setting is respected either way |
+| Show what's on | The programme guide: what is on now and next while a channel plays. Off, no guide is downloaded or asked |
 | Language on top, Country | What Home opens on. Either can be "None" |
 | Categories | Hides whole categories from every list, the Adult category included |
 | Hidden channels | Brings back channels you hid from the player's Options |
@@ -254,6 +259,7 @@ treated the same way.
 | Channel list and buttons | Tap the picture | OK | Click or tap the picture, or Enter |
 | Change channel | Swipe left or right, or the arrows beside Pause | Up / Down, CH+ / CH- | Up / Down, or swipe on a touch screen |
 | Jump to a channel by number | | Number keys | Number keys |
+| What is on now, next and later | Options, "Programme guide" | Guide button, or Options | Options, "Programme guide" |
 | Go back to the last channel | Options | Last channel button, or the remote's Last key | Options |
 | Pause and play | Button in the middle | Play/Pause key, or the Pause button | Space or K |
 | Volume | Swipe up or down on the right half | The TV's own volume keys | + and -, the slider, or swipe on the right half |
@@ -324,6 +330,50 @@ the message says the list was checked. A channel the list gives no id is found a
 and country.
 
 Nothing in the list is left out. Channels that appear only in `streams.json` are listed too.
+
+### Programme guide
+
+iptv-org lists channels, not programmes: it stopped publishing ready-made guides in 2023, and no
+one publishes a free guide for every channel. So the app reads the few public guides there are,
+and is strict about what it shows: a programme appears only when a guide really covers the present
+moment. A guide that has fallen a day behind shows nothing rather than yesterday's programmes.
+
+| Guide | Channels | How a channel is found in it |
+|---|---|---|
+| [Broadcast Atlas](https://broadcastatlas.com/developers/apps) | about 720, from many countries | by the same id iptv-org gives the channel |
+| [TechieSneh's guide](https://github.com/mitthu786/tvepg) | Indian channels | by name, since its ids are its own |
+| [epg.kanya.io](https://epg.kanya.io/us/guide.xml.gz), listed in iptv-org's own guide project | United States (Android only) | by id |
+| Your own, if you set one | whatever it holds | by id, then by name |
+
+For each channel the guides for its country are tried in order (yours first, then the country's,
+then Broadcast Atlas) until one knows what is on. Names are compared without case, punctuation or
+"(1080p)", and "HD", "SD" and "TV" are ignored when nothing matches as written, so "Asianet Movies"
+finds "Asianet Movies HD". A name match is only made inside the guide's own country.
+
+- **Android** downloads a guide file the first time a channel it could cover is played (one to five
+  megabytes), keeps what it read on the device, and asks again after three hours; an unchanged
+  file is not downloaded twice. Which channels you watch never leaves the device.
+- **The web app** reads the India guide the same way, in a worker so the picture never waits for
+  it. Broadcast Atlas does not let web pages read its file, so there the page asks its schedule
+  service about the one channel you opened, once, a moment after you settle on it. That tells
+  Broadcast Atlas which channel was opened; the Android app tells nobody.
+- Channels you only flick past are never asked about.
+
+What to expect, measured on 25 December 2026 against the full list: 1,424 of 13,233 channels had
+a programme on at that moment on Android (305 of 829 Indian ones, 744 American), and 21 Malayalam
+channels, among them Asianet, Asianet News, Manorama News, Mazhavil Manorama, Mathrubhumi News,
+24 News, Kairali, Media One and Sun Surya. Small cable channels are in no guide. These guides are
+run by volunteers, and any of them can stop without notice. The India guide holds one day at a
+time, so it runs dry at midnight in India until its next update: a minute past midnight the same
+count was 1,172 channels, with 52 Indian and 2 Malayalam ones (those Broadcast Atlas also knows).
+When no guide has a channel, the app shows its name as it always did.
+
+To depend on none of them, make your own guide with
+[iptv-org/epg](https://github.com/iptv-org/epg) (it reads the public listings of Tata Play, Airtel,
+Dish TV and some two hundred other sources into one XMLTV file), put the file where the app can
+fetch it, and give its address in `guide_url` (`app/src/main/res/values/strings.xml`) and
+`GUIDE_URL` (`web/assets/config.js`). A web page can only read it from a host that allows that;
+GitHub's raw files do.
 
 Three more things reach outside the device, all optional:
 
@@ -437,6 +487,8 @@ To change these without rebuilding, host the file somewhere public and put its r
 | Where new versions are looked for (forks: your own repository) | `repo` in `app/src/main/res/values/strings.xml`, and `REPO` in `web/assets/config.js` |
 | Where the list is downloaded from | the URLs at the top of `data/Repo.kt` |
 | How often it checks | `STALE_AFTER_MS` in `data/Repo.kt` |
+| Your own programme guide, asked before the public ones | `guide_url` in `app/src/main/res/values/strings.xml`, and `GUIDE_URL` in `web/assets/config.js` |
+| Which public programme guides are read | `FILES` in `data/Guide.kt`, and in `web/tv/guide.js` |
 | App name | `app/src/main/res/values/strings.xml` |
 | Colours and type, or a look of your own | `Tones` in `ui/Theme.kt`, and the `data-look` blocks at the top of `web/tv/app.css` |
 | Icon and TV banner | PNGs under `app/src/main/res/mipmap-*`, `drawable-*` |
@@ -495,7 +547,12 @@ Two optional switches use live data:
 ./gradlew testDebugUnitTest -Piptv.live=true     # downloads the real list and plays real streams
 ```
 
-The web app's catalogue and the nightly stream check have their own tests, which need only Node:
+The live switch also asks the real programme guides about every channel and prints how many they
+cover. The guide's rules live twice, in `data/Guide.kt` and `web/tv/guide.js`; both are held to the
+same examples in `app/src/test/resources/fixture/guide.json`, so the two cannot drift apart.
+
+The web app's catalogue, guide and logo rules and the nightly stream check have their own tests,
+which need only Node:
 
 ```
 node --test web/test/*.test.mjs
@@ -521,6 +578,7 @@ app/src/main/
     TvHome.kt                    the Favourites row on the Android TV home screen
     data/
       Repo.kt                    downloads the lists and keeps them fresh
+      Guide.kt                   the programme guide: reads the public guides, matches channels, says what is on now
       M3uParser.kt               reads the playlists
       StreamsJson.kt             reads the backup-stream file
       CatalogBuilder.kt          merges them and decides what goes where
@@ -540,7 +598,7 @@ app/src/main/
       UpdatePrompt.kt            the offer of a new version
       YouTube.kt                 hands a YouTube stream to the YouTube app
     player/
-      PlayerSession.kt           playback, backup links, the look for a newer link, remote keys, quality, sleep timer
+      PlayerSession.kt           playback, backup links, the look for a newer link, the guide's answer, remote keys, quality, sleep timer
       PlayerScreen.kt            what is drawn over the picture, and the phone's swipes
       PlayerActivity.kt          full-screen window, the small floating one, what happens on leaving
       PlaybackService.kt         background sound: notification and lock-screen controls
@@ -558,6 +616,7 @@ web/
     catalog.js                   merges the lists and decides what goes where (as CatalogBuilder.kt)
     player.js                    playback, link choice, backup links, the look for a newer link, keys while watching
     logo.js, logo-worker.js      how a logo is made to fit a dark tile (as LogoDress.kt), done off the page's thread
+    guide.js, guide-worker.js    the programme guide: reading guide files, matching channels, what is on now (as Guide.kt)
     sw.js, manifest.webmanifest  what makes it installable and usable offline
     vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves
   test/                          tests for catalog.js, logo.js and the stream check
@@ -593,7 +652,8 @@ in Chrome, and reports from Safari, Firefox and TV browsers are welcome.
 
 Not built yet, and good places to help:
 
-- A programme guide (iptv-org runs a separate guide project that could feed it).
+- A full programme grid: every channel against the clock, and "on now" under the cards in the lists.
+  The player already shows now, next and later for one channel (see [Programme guide](#programme-guide)).
 - "Continue watching" on the Android TV home screen, next to the Favourites row.
 - Casting to TVs that are not Chromecasts (DLNA).
 - RTMP and RTSP streams (a handful of channels in the list use them).
@@ -620,12 +680,18 @@ is fetched directly from the broadcaster's or its provider's servers.
 
 The project is not affiliated with iptv-org or with any broadcaster. Channel names and logos
 belong to their owners. Streams can be offline, or limited to particular countries, at any time.
+Programme listings are fetched from the public guides named above, which are not ours and can be
+wrong, late or missing.
 You are responsible for making sure that watching a stream is permitted where you live. If you own
 a stream and want it removed, iptv-org handles removal requests for its list.
 
 ## Acknowledgements
 
 - [iptv-org](https://github.com/iptv-org) and its contributors, for the channel list.
+- [Broadcast Atlas](https://broadcastatlas.com/), TechieSneh's
+  [OTT EPG guide](https://github.com/mitthu786/tvepg) and [epg.kanya.io](https://epg.kanya.io/), for
+  the programme listings, and [iptv-org/epg](https://github.com/iptv-org/epg), which several of them
+  are built with.
 - [AndroidX Media3](https://github.com/androidx/media), [Coil](https://github.com/coil-kt/coil)
   and [OkHttp](https://github.com/square/okhttp).
 - [hls.js](https://github.com/video-dev/hls.js), bundled with the web app under the Apache 2.0

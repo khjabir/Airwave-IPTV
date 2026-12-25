@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.airwave.iptv.data.Guide
 import com.airwave.iptv.data.Repo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -63,5 +64,26 @@ class RepoLiveTest {
         assertEquals(some.id, latest.channel?.id)
         assertEquals("it was checked a moment ago, so nothing is fetched for this", calls, dir.listFiles()!!.associate { it.name to it.lastModified() })
         assertTrue(System.currentTimeMillis() - t2 < 2000)
+
+        // The programme guide, from the public guides themselves, for the channels just downloaded.
+        com.airwave.iptv.data.UserStore.reload(context)
+        com.airwave.iptv.data.UserStore.setGuide(true)
+        Guide.reset(File(context.cacheDir, "guide-live-${System.nanoTime()}"))
+        val all = Repo.state.value.catalog!!.channels
+        val indian = all.filter { it.country == "IN" }
+        for (name in listOf("Asianet", "Asianet News", "Manorama News", "Mazhavil Manorama", "DW English", "Bloomberg TV")) {
+            val c = all.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: all.firstOrNull { it.name.startsWith(name, ignoreCase = true) } ?: continue
+            val t3 = System.currentTimeMillis()
+            val got = kotlinx.coroutines.runBlocking { Guide.scheduleFor(c) }
+            val on = Guide.onNow(got?.list, System.currentTimeMillis())
+            println("LIVE guide: ${c.name} (${c.id}) in ${System.currentTimeMillis() - t3} ms -> ${got?.credit ?: "no guide"}: now ${on?.now?.title}, next ${on?.next?.title}, ${got?.list?.size ?: 0} programmes")
+        }
+        val t4 = System.currentTimeMillis()
+        val covered = kotlinx.coroutines.runBlocking { all.filter { Guide.scheduleFor(it) != null } }
+        val malayalam = covered.filter { "Malayalam" in it.languages }
+        println("LIVE guide: ${covered.size} of ${all.size} channels have a programme on now (${covered.count { it.country == "IN" }} of ${indian.size} Indian, ${covered.count { it.country == "US" }} American); asking about every channel took ${System.currentTimeMillis() - t4} ms")
+        println("LIVE guide: Malayalam with a programme on now (${malayalam.size}): " + malayalam.joinToString { it.name })
+        println("LIVE guide on device: " + File(context.cacheDir, "").listFiles()!!.filter { it.name.startsWith("guide-live") }.flatMap { it.listFiles()!!.toList() }.joinToString { "${it.name} ${it.length() / 1024} KB" })
+        assertTrue("the public guides answer for a fair number of channels", covered.size > 100)
     }
 }

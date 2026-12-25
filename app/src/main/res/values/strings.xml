@@ -6,6 +6,11 @@
          If you fork the project and publish your own builds, change this to your repository. -->
     <string name="repo" translatable="false">khjabir/Airwave-IPTV</string>
 
+    <!-- Optional: the address of your own programme guide, in XMLTV (plain or .gz). It is asked before the
+         public guides, for every channel, matching them by id and then by name. Leave empty to use the
+         public guides alone. The web app has the same setting in web/assets/config.js. -->
+    <string name="guide_url" translatable="false"></string>
+
     <!-- Name of the notification group for the playback controls, as Android's settings show it. -->
     <string name="playback_channel">Now playing</string>
 </resources>

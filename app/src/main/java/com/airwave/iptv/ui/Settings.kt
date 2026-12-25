@@ -82,6 +82,7 @@ fun SettingsScreen(state: RepoState, actions: Actions) {
     val newer by Updates.available.collectAsStateWithLifecycle()
     val checking by Updates.checking.collectAsStateWithLifecycle()
     val checkedAt by Updates.checkedAt.collectAsStateWithLifecycle()
+    val guide by UserStore.guide.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     // Coming back from a list of choices, the highlight returns to the line that opened it.
     var cameFrom by remember { mutableStateOf<Page?>(null) }
@@ -158,6 +159,11 @@ fun SettingsScreen(state: RepoState, actions: Actions) {
         Section("Look", "How the app is dressed and how it moves, on this device.") {
             ListRow("Look", { open(Page.Appearance) }, line(Page.Appearance), value = look.title)
             ListRow("Animations", { UserStore.setMotion(!motion) }, value = if (motion) "On" else "Fewer. Screens and the highlight change at once.")
+        }
+        Section("Programme guide", "While a channel plays, its name comes with what is on now and next, and Options has the hours ahead. " +
+            "The listings come from public guides kept by volunteers (Broadcast Atlas, and TechieSneh's guide for India), so they cover the " +
+            "better-known channels only, and a channel no guide knows shows nothing.") {
+            ListRow("Show what's on", { UserStore.setGuide(!guide) }, value = if (guide) "On" else "Off", selected = guide)
         }
         Section("Your Home", "Home opens on one language, then one country, then the rest of the world.") {
             ListRow("Language on top", { open(Page.Language) }, line(Page.Language), value = taste.language ?: "None")

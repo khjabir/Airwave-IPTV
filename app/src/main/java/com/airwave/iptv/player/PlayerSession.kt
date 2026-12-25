@@ -39,6 +39,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.airwave.iptv.data.Channel
 import com.airwave.iptv.data.LinkProbe
+import com.airwave.iptv.data.Guide
 import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.Stream
 import com.airwave.iptv.data.UserStore
@@ -61,7 +62,7 @@ enum class Aspect(val title: String, val detail: String) {
 }
 
 /** The pages of the options menu. */
-enum class Menu { Main, Picture, Quality, Audio, Subtitles, Sleep, Cast }
+enum class Menu { Main, Guide, Picture, Quality, Audio, Subtitles, Sleep, Cast }
 
 /** What another screen reports back while a channel plays there. */
 enum class RemoteState { Loading, Playing, Paused, Failed, Gone }
@@ -104,6 +105,8 @@ class PlayerSession(
     private val ranker: suspend (Channel) -> List<Stream> = { LinkProbe.rank(it) },
     /** Asked once when none of a channel's links plays: the channel as the latest list has it. */
     private val latest: suspend (Channel) -> Repo.Latest = { Repo.latest(it) },
+    /** Asked a moment after a channel is settled on: its programmes, where a guide knows them. */
+    private val guideOf: suspend (Channel) -> Guide.Schedule? = { Guide.scheduleFor(it) },
 ) {
 
     /** The channels Up and Down step through. A channel hidden while watching leaves it. */
@@ -201,12 +204,22 @@ class PlayerSession(
     var notice by mutableStateOf<String?>(null)
         private set
 
+    /** The playing channel's programmes, when some guide covers the present moment. */
+    var guide by mutableStateOf<Guide.Schedule?>(null)
+        private set
+    /** Moves on every few seconds while there is a guide, so the times and the progress line keep up with the clock. */
+    var guideTick by mutableIntStateOf(0)
+        private set
+    /** What is on now and next, or null when no guide says. */
+    fun onNow(): Guide.OnNow? = guide?.let { Guide.onNow(it.list, Guide.clock()) }
+
     /** Changes on every key press or tap, so the screen can restart its hide timers. */
     var activity by mutableIntStateOf(0)
         private set
 
     private val scope = MainScope()
     private var loadJob: Job? = null
+    private var guideJob: Job? = null
     private var watchdog: Job? = null
     private var sleepJob: Job? = null
     private var typeJob: Job? = null
@@ -272,6 +285,7 @@ class PlayerSession(
 
     fun stop() {
         loadJob?.cancel()
+        guideJob?.cancel()
         watchdog?.cancel()
         mediaSession?.release()
         mediaSession = null
@@ -658,6 +672,7 @@ class PlayerSession(
             trackSelectionParameters = trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
         }
         links = emptyList()
+        lookInGuide(delayMs)
         loadJob = scope.launch {
             if (delayMs > 0) delay(delayMs)
             if (player == null && remote == null) return@launch
@@ -670,6 +685,34 @@ class PlayerSession(
                 target.streams
             }
             if (target === channel) open()
+        }
+    }
+
+    /**
+     * Finds out what is on. It waits a moment first, so flicking through channels asks about none
+     * of the ones passed over. An answer that comes after the name banner has gone brings the
+     * banner back once, with the programme on it.
+     */
+    private fun lookInGuide(delayMs: Long) {
+        guideJob?.cancel()
+        guide = null
+        guideJob = scope.launch {
+            delay(delayMs + GUIDE_DELAY_MS)
+            val target = channel
+            suspend fun ask() = try { guideOf(target) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            guide = ask() ?: return@launch
+            if (!bannerVisible && !panelVisible && menu == null && !locked && status != Status.Failed) showBanner()
+            while (true) {
+                delay(GUIDE_TICK_MS)
+                guideTick++
+                if (onNow() == null) {
+                    // The list has run out: there may be a newer one.
+                    val newer = ask()
+                    if (newer == null || Guide.onNow(newer.list, Guide.clock()) == null) break
+                    guide = newer
+                }
+            }
+            guide = null
         }
     }
 
@@ -825,6 +868,8 @@ class PlayerSession(
 
     companion object {
         private const val START_TIMEOUT_MS = 15_000L
+        private const val GUIDE_DELAY_MS = 600L
+        private const val GUIDE_TICK_MS = 20_000L
         private const val LOOKUP_TIMEOUT_MS = 25_000L
         /** Media sessions need a name of their own while an older player is still closing. */
         private var sessions = 0

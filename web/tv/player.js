@@ -2,6 +2,7 @@
 // and handles the remote while watching. Screen-drawing helpers are handed in by app.js.
 
 import { scoreOf, order, DEAD, SLOW, UNKNOWN } from "./catalog.js";
+import { onNow } from "./guide.js";
 
 const START_TIMEOUT_MS = 14_000;
 const PROBE_MS = 1_300;
@@ -12,6 +13,8 @@ const MENU_MS = 20_000;
 const NOTE_MS = 2_200;
 const TYPE_MS = 1_600;
 const LEVEL_MS = 700;
+const GUIDE_DELAY_MS = 250;   // on top of the wait before a channel is opened, so channels flicked past are never asked about
+const GUIDE_TICK_MS = 20_000; // how often the programme lines catch up with the clock
 const SWIPE_FRACTION = 0.18; // how far across the screen a sideways swipe must go to change channel
 const DIMMEST = 0.25;        // a web page can only darken the picture, and never to black
 const REFUSED = 300; // a link scripts may not read: behind any link known to work, ahead of slow ones
@@ -104,7 +107,8 @@ async function rank(channel, native) {
 export class Player {
   /**
    * @param hooks { card(channel, {now}), plate(channel), describe(channel), caution(channel), isFavourite(id),
-   *                toggleFavourite(channel), onPlayed(channel), onChannel(channel), requestClose(), focus(el), keysMode(), toast(text) }
+   *                toggleFavourite(channel), onPlayed(channel), onChannel(channel), requestClose(), focus(el), keysMode(), toast(text),
+   *                guide(channel) -> { list, credit } or null, clockTime(ms) }
    */
   constructor(hooks) {
     this.hooks = hooks;
@@ -113,6 +117,7 @@ export class Player {
     this.$ = (id) => document.getElementById(id);
     this.queue = []; this.index = 0; this.isOpen = false; this.panel = false; this.failed = false;
     this.token = 0; this.hls = null; this.timers = {};
+    this.guide = null; this.guideToken = 0;
 
     this.root.addEventListener("click", (e) => this.onClick(e));
     let at = null;
@@ -163,6 +168,7 @@ export class Player {
   close() {
     if (!this.isOpen) return;
     this.isOpen = false; this.token++;
+    this.guideToken++; this.guide = null;
     this.teardown();
     for (const t of Object.values(this.timers)) clearTimeout(t);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -206,10 +212,79 @@ export class Player {
     this.quality = null;
     this.show("p-error", false); this.show("p-sound", false); this.show("p-paused", false); this.show("p-wait", true);
     this.$("p-wait-note").textContent = "";
+    this.guide = null;
     this.renderNow();
     this.showBanner();
     clearTimeout(this.timers.start);
     this.timers.start = setTimeout(() => this.play(token), delay);
+    this.lookInGuide(delay + GUIDE_DELAY_MS);
+  }
+
+  // ---------------------------------------------------------------- guide
+
+  /** What is on now and next, or null when no guide says. */
+  onNow() { return this.guide ? onNow(this.guide.list, Date.now()) : null; }
+
+  /**
+   * Finds out what is on, once a channel has been settled on. An answer that comes after the
+   * name banner has gone brings the banner back once, with the programme on it.
+   */
+  lookInGuide(delay) {
+    const token = ++this.guideToken, channel = this.channel;
+    clearTimeout(this.timers.guide); clearInterval(this.timers.guideTick);
+    if (!this.hooks.guide) return;
+    const ask = async () => { try { return await this.hooks.guide(channel); } catch { return null; } };
+    this.timers.guide = setTimeout(async () => {
+      const found = await ask();
+      if (token !== this.guideToken || !found) return;
+      this.guide = found;
+      this.renderGuide();
+      if (this.$("p-banner").hidden && !this.panel && !this.menu && !this.failed) this.showBanner();
+      this.timers.guideTick = setInterval(async () => {
+        if (!this.onNow()) {
+          // The list has run out: there may be a newer one.
+          const newer = await ask();
+          if (token !== this.guideToken) return;
+          this.guide = newer && onNow(newer.list, Date.now()) ? newer : null;
+          if (!this.guide) clearInterval(this.timers.guideTick);
+        }
+        this.renderGuide();
+      }, GUIDE_TICK_MS);
+    }, delay);
+  }
+
+  /** The programme lines under the channel's name, or null when there is nothing to say. */
+  guideLines() {
+    const on = this.onNow();
+    if (!on) return null;
+    const time = this.hooks.clockTime;
+    const line = (cls, label, title, when) => {
+      const row = document.createElement("div"); row.className = cls;
+      const b = document.createElement("b"); b.textContent = label;
+      const t = document.createElement("span"); t.className = "g-title"; t.textContent = title;
+      const w = document.createElement("span"); w.className = "g-time"; w.textContent = when;
+      row.append(b, t, w);
+      return row;
+    };
+    const box = document.createElement("div"); box.className = "p-guide";
+    if (on.now) {
+      const [from, to, title] = on.now;
+      const bar = document.createElement("div"); bar.className = "g-bar";
+      const done = document.createElement("i"); done.style.width = `${(Math.max(0, Math.min(1, (Date.now() - from) / (to - from))) * 100).toFixed(1)}%`;
+      bar.append(done);
+      box.append(line("g-now", "Now", title, `${time(from)} – ${time(to)}`), bar);
+    }
+    if (on.next) box.append(line("g-next", "Next", on.next[2], time(on.next[0])));
+    return box;
+  }
+
+  /** Puts the programme lines where the channel's name is shown, without redrawing the rest. */
+  renderGuide() {
+    for (const info of this.root.querySelectorAll(".p-info")) {
+      const old = info.querySelector(".p-guide"), fresh = this.guideLines();
+      if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) info.append(fresh);
+    }
+    if (this.menu === "main") this.renderMenu();
   }
 
   async play(token) {
@@ -417,7 +492,7 @@ export class Player {
 
   renderNow() {
     const c = this.channel;
-    const info = document.createElement("div");
+    const info = document.createElement("div"); info.className = "p-info";
     const name = document.createElement("div"); name.className = "heading one-line"; name.textContent = c.name;
     const meta = document.createElement("div"); meta.className = "meta one-line";
     for (const part of this.hooks.describe(c)) { const s = document.createElement("span"); s.textContent = part; meta.append(s); }
@@ -427,6 +502,8 @@ export class Player {
     if (this.video.muted && !this.autoMuted) note("Sound off", "gold");
     if (this.sleepAt) note(`Sleep in ${this.sleepMinutesLeft()} min`, "gold");
     info.append(name, meta);
+    const lines = this.guideLines();
+    if (lines) info.append(lines);
     for (const id of ["p-now", "p-banner"]) {
       const box = this.$(id); const plate = this.hooks.plate(c);
       const wrap = document.createElement("div"); wrap.className = "p-now"; wrap.append(plate, info.cloneNode(true));
@@ -661,10 +738,12 @@ export class Player {
 
   renderMenu() {
     const then = (action) => () => { action(); this.openMenu("main"); }; // after a choice, back to the menu to see it took
-    let title = "Options", items = [];
+    let title = "Options", items = [], note = "";
+    const on = this.onNow(), time = this.hooks.clockTime;
     if (this.menu === "main") {
       const height = this.video.videoHeight;
       const page = (id) => ({ page: id, pick: () => this.openMenu(id) });
+      if (on) items.push({ title: "Programme guide", value: on.now ? `Now: ${on.now[2]}` : `${time(on.next[0])}: ${on.next[2]}`, ...page("guide") });
       if (this.previous != null) items.push({ title: "Last channel", value: this.queue[this.previous].name, pick: () => { this.recall(); this.closeMenu(); } });
       items.push({ title: "Picture size", value: ASPECTS.find((a) => a.id === this.aspect).title, ...page("picture") });
       if (this.qualities().length) items.push({ title: "Quality", value: this.quality ? `${this.quality}p` : `Automatic${height ? ` (${height}p now)` : ""}`, ...page("quality") });
@@ -679,6 +758,14 @@ export class Player {
         if (this.queue.length > 1) { this.zap(1); this.drop(gone); } else this.hooks.requestClose();
         this.hooks.hide(gone);
       } });
+    } else if (this.menu === "guide") {
+      title = `On ${this.channel.name}`;
+      const about = (p, lead) => [lead, p[3], p[5], p[4]].filter(Boolean).join("  ·  ");
+      const stay = () => this.touch();
+      if (on && on.now) items.push({ title: on.now[2], value: about(on.now, `Now, ${time(on.now[0])} to ${time(on.now[1])}`), on: true, pick: stay });
+      if (on && on.next) items.push({ title: on.next[2], value: about(on.next, `Next, at ${time(on.next[0])}`), pick: stay });
+      for (const p of on ? on.later : []) items.push({ title: p[2], value: about(p, time(p[0])), brief: true, pick: stay });
+      note = on ? `From ${this.guide.credit}. Guides are kept by volunteers and can be wrong or late. Times are in this device's time zone.` : "No programme guide covers this channel at the moment.";
     } else if (this.menu === "picture") {
       title = "Picture size";
       items = ASPECTS.map((a) => ({ title: a.title, value: a.detail, on: this.aspect === a.id, pick: then(() => this.setAspect(a.id)) }));
@@ -700,7 +787,7 @@ export class Player {
     this.$("p-menu-title").textContent = title;
     const rows = items.map((item) => {
       const row = document.createElement("button");
-      row.type = "button"; row.className = item.on ? "p-row on" : "p-row"; row.dataset.focus = "";
+      row.type = "button"; row.className = (item.on ? "p-row on" : "p-row") + (item.brief ? " brief" : ""); row.dataset.focus = "";
       const text = document.createElement("span");
       const b = document.createElement("b"); b.textContent = item.title; text.append(b);
       if (item.value) { const small = document.createElement("small"); small.textContent = item.value; text.append(small); }
@@ -710,6 +797,7 @@ export class Player {
       return row;
     });
     this.$("p-menu-items").replaceChildren(...rows);
+    if (note) { const p = document.createElement("p"); p.className = "p-menu-note"; p.textContent = note; this.$("p-menu-items").append(p); }
     if (this.hooks.keysMode()) this.hooks.focus(rows.find((r) => r.classList.contains("on") || r.classList.contains("from")) || rows[0]);
   }
 

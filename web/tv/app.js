@@ -4,7 +4,8 @@
 import * as C from "./catalog.js";
 import { Player } from "./player.js";
 import * as Logo from "./logo.js";
-import { REPO_URL, HEALTH_URL } from "/assets/config.js";
+import { REPO_URL, HEALTH_URL, GUIDE_URL } from "/assets/config.js";
+import { Guide, loadFile, clockTime } from "./guide.js";
 
 // The same three files the Android app reads. They are rebuilt by iptv-org, so the app follows them.
 const SOURCES = {
@@ -21,6 +22,7 @@ const KEY_TASTE = "airwave.taste", KEY_FAILED = "airwave.failed", KEY_HIDE = "ai
 const KEY_HEALTH = "airwave.health";
 const KEY_LOOK = "airwave.look", KEY_MOTION = "airwave.motion"; // read in index.html too, before the first paint
 const KEY_LOGOS = "airwave.logos";
+const KEY_GUIDE = "airwave.guide";
 const LOOKS = { // in the order Settings lists them; the first is the one a new visitor gets
   black: ["Pure black", "True black and flat. Easiest on an OLED screen, and the least work for an older TV."],
   glass: ["Glass", "Soft light behind see-through panels. The light takes its colour from the channel you are on."],
@@ -48,7 +50,7 @@ const state = {
   taste: { ...C.DEFAULT_TASTE }, failed: {}, hideBroken: false,
   health: { dead: new Set(), refused: new Set(), at: null }, // from the nightly check, when there is one
   adultOpen: false, settingsPage: null, arranging: false, moving: null,
-  look: FIRST_LOOK, motion: true,
+  look: FIRST_LOOK, motion: true, guide: true,
 };
 let favSet = new Set();
 let installEvent = null;
@@ -229,6 +231,7 @@ function loadUser() {
   const look = store.get(KEY_LOOK, null);
   state.look = Object.hasOwn(LOOKS, look) ? look : FIRST_LOOK;
   state.motion = store.get(KEY_MOTION, true) !== false;
+  state.guide = store.get(KEY_GUIDE, true) !== false;
   dress();
 }
 
@@ -901,6 +904,13 @@ function renderSettings() {
       state.motion = !state.motion; store.set(KEY_MOTION, state.motion); dress(); renderSettings(); focusSetting("motion");
     }, state.motion && !reducedMotion.matches),
 
+    h("h2", { text: "Programme guide" }),
+    p("While a channel plays, its name comes with what is on now and next, and Options has the hours ahead. The listings come from public guides kept by volunteers " +
+      "(Broadcast Atlas, and TechieSneh's guide for India), so they cover the better-known channels only, and a channel no guide knows shows nothing."),
+    setting("guide", "Show what's on", state.guide ? "On" : "Off", () => {
+      state.guide = !state.guide; store.set(KEY_GUIDE, state.guide); renderSettings(); focusSetting("guide");
+    }, state.guide),
+
     h("h2", { text: "Your Home" }),
     p("Home opens on one language, then one country, then the rest of the world."),
     setting("language", "Language on top", taste.language || "None", () => openSettingsPage("language")),
@@ -1123,7 +1133,36 @@ function closePlayer() {
   returnFocus = null;
 }
 
+// ------------------------------------------------------------------- guide
+
+// A guide file is tens of megabytes once unpacked: it is read in a worker where there are workers, and here where there are not.
+let guideWorker = null, guideJobs = 0;
+const guideWaiting = new Map();
+function readGuideFile(job) {
+  if (guideWorker === null) {
+    try {
+      guideWorker = new Worker(new URL("./guide-worker.js", import.meta.url), { type: "module" });
+      guideWorker.onmessage = ({ data }) => {
+        const waiting = guideWaiting.get(data.id);
+        if (!waiting) return;
+        guideWaiting.delete(data.id);
+        if (data.got) waiting.resolve(data.got); else waiting.reject(new Error(data.failed));
+      };
+      guideWorker.onerror = () => { // it could not start: read here from now on, beginning with what it was asked
+        guideWorker = false;
+        for (const [, waiting] of guideWaiting) loadFile(waiting.job).then(waiting.resolve, waiting.reject);
+        guideWaiting.clear();
+      };
+    } catch { guideWorker = false; }
+  }
+  if (!guideWorker) return loadFile(job);
+  return new Promise((resolve, reject) => { const id = ++guideJobs; guideWaiting.set(id, { job, resolve, reject }); guideWorker.postMessage({ id, job }); });
+}
+const guide = new Guide({ channels: () => state.all, own: () => GUIDE_URL, read: readGuideFile });
+
 const player = new Player({
+  guide: (channel) => (state.guide ? guide.scheduleFor(channel) : null),
+  clockTime,
   card, plate, describe, caution,
   isFavourite: (id) => favSet.has(id),
   toggleFavourite,
@@ -1141,7 +1180,7 @@ const player = new Player({
   keysMode: () => state.keys,
   toast,
 });
-window.airwave = { player, state }; // for poking at from the browser's console
+window.airwave = { player, state, guide }; // for poking at from the browser's console
 
 // ------------------------------------------------------------------- focus
 

@@ -7,6 +7,9 @@ import com.airwave.iptv.ui.Motion
 import com.airwave.iptv.ui.surface
 import androidx.compose.ui.graphics.Shape
 import android.app.Activity
+import android.text.format.DateFormat
+import com.airwave.iptv.data.Guide
+import java.util.Date
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color as AndroidColor
@@ -413,6 +416,42 @@ private fun NowPlaying(session: PlayerSession, modifier: Modifier = Modifier) {
                 if (session.muted) Txt("Sound off", color = Palette.Kasavu, maxLines = 1)
                 session.sleepMinutesLeft()?.let { Txt("Sleep in $it min", color = Palette.Kasavu, maxLines = 1) }
             }
+            session.guideTick // (read so the lines below follow the clock)
+            session.onNow()?.let { OnNowLines(it, Modifier.padding(top = 6.dp)) }
+        }
+    }
+}
+
+/** "9:30 pm" or "21:30", as this device is set to write times. */
+@Composable
+private fun rememberClock(): (Long) -> String {
+    val context = LocalContext.current
+    val format = remember { DateFormat.getTimeFormat(context) }
+    return { ms -> format.format(Date(ms)).replace('\u202f', ' ') }
+}
+
+/** What is on now, how far through it is, and what follows. */
+@Composable
+private fun OnNowLines(on: Guide.OnNow, modifier: Modifier = Modifier) {
+    val time = rememberClock()
+    Column(modifier.widthIn(max = 520.dp).testTag("on-now")) {
+        on.now?.let { p ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt("Now", style = Type.label, color = Palette.Kasavu, maxLines = 1)
+                Txt(p.title, Modifier.weight(1f, fill = false), style = Type.button, maxLines = 1)
+                Txt("${time(p.start)} – ${time(p.stop)}", color = Palette.Mist, maxLines = 1)
+            }
+            val done = ((Guide.clock() - p.start).toFloat() / (p.stop - p.start)).coerceIn(0f, 1f)
+            Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Palette.Hairline)) {
+                Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(Palette.Kasavu))
+            }
+        }
+        on.next?.let { p ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt("Next", style = Type.label, color = Palette.Dusk, maxLines = 1)
+                Txt(p.title, Modifier.weight(1f, fill = false), color = Palette.Mist, maxLines = 1)
+                Txt(time(p.start), color = Palette.Dusk, maxLines = 1)
+            }
         }
     }
 }
@@ -494,6 +533,7 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
                                 iconTint = if (favourite) Palette.Chethi else null,
                             )
                         }
+                        if (session.guide != null) key("guide") { PillButton("Guide", onClick = { session.openMenu(Menu.Guide) }) }
                         session.previous?.let { key("last") { PillButton("Last channel", onClick = { session.recall(); session.hidePanel() }) } }
                         key("options") { PillButton("Options", onClick = { session.openMenu() }, icon = Glyphs.Tune) }
                     } else {
@@ -545,7 +585,7 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
 
 // --------------------------------------------------------------------- menu
 
-private class Item(val title: String, val value: String? = null, val selected: Boolean = false, val page: Menu? = null, val onClick: () -> Unit)
+private class Item(val title: String, val value: String? = null, val selected: Boolean = false, val page: Menu? = null, val lines: Int = 2, val onClick: () -> Unit)
 
 /** Picture size, quality, languages and the sleep timer, in a sheet down the right-hand side. */
 @Composable
@@ -558,10 +598,14 @@ private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, fin
     val title: String
     val items: List<Item>
     var note: String? = null
+    val time = rememberClock()
+    session.guideTick // (read so the guide lines follow the clock)
+    val on = session.onNow()
     when (page) {
         Menu.Main -> {
             title = "Options"
             items = buildList {
+                if (on != null) add(Item("Programme guide", on.now?.let { "Now: ${it.title}" } ?: on.next?.let { "${time(it.start)}: ${it.title}" }, page = Menu.Guide) { session.openMenu(Menu.Guide) })
                 session.previous?.let { add(Item("Last channel", session.queue[it].name) { session.recall(); session.closeMenu() }) }
                 add(Item("Picture size", session.aspect.title, page = Menu.Picture) { session.openMenu(Menu.Picture) })
                 if (session.qualities.isNotEmpty()) {
@@ -580,6 +624,17 @@ private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, fin
                 }
                 add(Item("Hide this channel", "Takes it out of every list. Settings can bring it back.") { session.hideChannel() })
             }
+        }
+        Menu.Guide -> {
+            title = "On ${session.channel.name}"
+            fun about(p: Guide.Programme, lead: String) = listOf(lead, p.sub, p.category, p.desc).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            items = buildList {
+                on?.now?.let { add(Item(it.title, about(it, "Now, ${time(it.start)} to ${time(it.stop)}"), selected = true, lines = 9) { session.touch() }) }
+                on?.next?.let { add(Item(it.title, about(it, "Next, at ${time(it.start)}"), lines = 4) { session.touch() }) }
+                for (p in on?.later.orEmpty()) add(Item(p.title, about(p, time(p.start)), lines = 2) { session.touch() })
+            }
+            note = if (on == null) "No programme guide covers this channel at the moment."
+            else "From ${session.guide?.credit}. Guides are kept by volunteers and can be wrong or late. Times are in this device's time zone."
         }
         Menu.Picture -> {
             title = "Picture size"
@@ -666,7 +721,7 @@ private fun MenuRow(item: Item, tv: Boolean, onFocus: () -> Unit, modifier: Modi
     ) {
         Column(Modifier.weight(1f)) {
             Txt(item.title, style = Type.button, color = if (ink) Palette.Ink else Palette.Cotton, maxLines = 1)
-            item.value?.let { Txt(it, style = Type.small, color = if (ink) Palette.Ink else Palette.Mist, maxLines = 2) }
+            item.value?.let { Txt(it, style = Type.small, color = if (ink) Palette.Ink else Palette.Mist, maxLines = item.lines) }
         }
         if (item.selected) Icon(Icons.Filled.Check, if (ink) Palette.Ink else Palette.Kasavu, modifier = Modifier.padding(start = 10.dp), size = 20.dp)
     }

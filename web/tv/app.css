@@ -381,6 +381,8 @@ p.prose { padding-bottom: 0.2rem; }
 .p-row small { display: block; font-size: 0.75rem; color: var(--mist); }
 .p-row.on::after { content: ""; flex: none; width: 0.42rem; height: 0.8rem; margin-right: 0.3rem; border: solid var(--gold); border-width: 0 0.16rem 0.16rem 0; transform: rotate(45deg); }
 .p-row:hover { background: var(--reed); }
+.p-row.brief small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.p-menu-note { padding: 0.8rem 0.9rem 0.4rem; font-size: 0.8125rem; color: var(--mist); }
 .keys .p-row:focus { background: var(--gold); color: var(--ink); }
 .keys .p-row:focus small { color: var(--ink); }
 .keys .p-row.on:focus::after { border-color: var(--ink); }
@@ -399,6 +401,17 @@ p.prose { padding-bottom: 0.2rem; }
 .p-now .plate { width: 7rem; flex: none; }
 .p-now .meta { display: flex; flex-wrap: wrap; gap: 0 1rem; color: var(--mist); white-space: normal; }
 .p-now > div:last-child { min-width: 0; }
+/* What is on now and next, under the channel's name. */
+.p-guide { margin-top: 0.4rem; max-width: 32rem; }
+.p-guide > div:not(.g-bar) { display: flex; align-items: baseline; gap: 0.65rem; min-width: 0; }
+.p-guide b { flex: none; font-size: 0.8125rem; font-weight: 500; color: var(--gold); }
+.p-guide .g-next b { color: var(--dusk); }
+.p-guide .g-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
+.p-guide .g-next .g-title { font-weight: 400; color: var(--mist); }
+.p-guide .g-time { flex: none; color: var(--mist); white-space: nowrap; }
+.p-guide .g-next .g-time { color: var(--dusk); }
+.p-guide .g-bar { height: 0.19rem; margin: 0.3rem 0; border-radius: 1rem; background: var(--hair); overflow: hidden; }
+.p-guide .g-bar i { display: block; height: 100%; background: var(--gold); border-radius: 1rem; }
 .p-actions { display: flex; align-items: center; gap: 0.6rem; flex: none; }
 .p-caution { color: var(--gold); padding: 0.4rem var(--edge) 0; }
 .p-strip { margin-top: 0.8rem; padding-left: var(--edge); }

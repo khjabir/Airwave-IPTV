@@ -55,6 +55,10 @@ object UserStore {
     private val _motion = MutableStateFlow(true)
     val motion: StateFlow<Boolean> = _motion
 
+    private val _guide = MutableStateFlow(true)
+    /** Whether the player shows what is on now and next, where a public programme guide knows. */
+    val guide: StateFlow<Boolean> = _guide
+
     private val _taste = MutableStateFlow(Taste())
     /** What the catalogue is built around. Changes whenever a choice that reshapes the lists changes. */
     val taste: StateFlow<Taste> = _taste
@@ -81,6 +85,7 @@ object UserStore {
         }.getOrDefault(false)
         _look.value = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.Black
         _motion.value = prefs.getBoolean("motion", !modest)
+        _guide.value = prefs.getBoolean("guide", true)
         val cutoff = clock() - BROKEN_FOR_MS
         failedAt = load("failed").mapNotNull { line ->
             val tab = line.indexOf('\t')
@@ -186,6 +191,11 @@ object UserStore {
     fun setMotion(on: Boolean) {
         _motion.value = on
         prefs.edit().putBoolean("motion", on).apply()
+    }
+
+    fun setGuide(on: Boolean) {
+        _guide.value = on
+        prefs.edit().putBoolean("guide", on).apply()
     }
 
     fun setLeave(mode: Leave) {

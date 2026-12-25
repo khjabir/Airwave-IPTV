@@ -11,6 +11,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import com.airwave.iptv.data.Guide
 import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.UserStore
 import java.util.concurrent.TimeUnit
@@ -21,6 +22,7 @@ class AirwaveApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         UserStore.init(this)
         Repo.init(this)
+        Guide.init(this, getString(R.string.guide_url))
         TvHome.start(this)
     }
 

@@ -3,7 +3,7 @@
 const BUILD = "__BUILD__"; // stamped by scripts/build-web.mjs so every deploy replaces the old files
 const SHELL = `airwave-shell-${BUILD}`;
 const FILES = [
-  "/tv/", "/tv/app.css", "/tv/app.js", "/tv/catalog.js", "/tv/player.js", "/tv/logo.js", "/tv/logo-worker.js", "/tv/vendor/hls.min.js",
+  "/tv/", "/tv/app.css", "/tv/app.js", "/tv/catalog.js", "/tv/player.js", "/tv/logo.js", "/tv/logo-worker.js", "/tv/guide.js", "/tv/guide-worker.js", "/tv/vendor/hls.min.js",
   "/tv/manifest.webmanifest", "/tv/extra_channels.json",
   "/assets/fonts/anek_regular.ttf", "/assets/fonts/anek_medium.ttf", "/assets/fonts/anek_semibold.ttf", "/assets/fonts/anek_display.ttf",
   "/assets/config.js", "/assets/icons/mark.png", "/assets/icons/favicon.png", "/assets/icons/icon-192.png",

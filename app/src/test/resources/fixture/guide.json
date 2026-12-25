@@ -1,0 +1,1324 @@
+{
+ "about": "Examples the web app (web/test/guide.test.mjs) and the Android app (GuideTest.kt) must both answer the same way. The answers are written by: AIRWAVE_WRITE_FIXTURE=1 node --test web/test/guide.test.mjs",
+ "names": [
+  {
+   "name": "Asianet HD",
+   "answer": [
+    "asianethd",
+    "asianet"
+   ]
+  },
+  {
+   "name": "Asianet Movies HD (1080p) [Not 24/7]",
+   "answer": [
+    "asianetmovieshd",
+    "asianetmovies"
+   ]
+  },
+  {
+   "name": "Kairali WE TV",
+   "answer": [
+    "kairaliwetv",
+    "kairaliwe"
+   ]
+  },
+  {
+   "name": "kairali we",
+   "answer": [
+    "kairaliwe",
+    "kairaliwe"
+   ]
+  },
+  {
+   "name": "News & Views",
+   "answer": [
+    "newsandviews",
+    "newsandviews"
+   ]
+  },
+  {
+   "name": "N&V",
+   "answer": [
+    "nandv",
+    "nandv"
+   ]
+  },
+  {
+   "name": "India TV",
+   "answer": [
+    "indiatv",
+    "india"
+   ]
+  },
+  {
+   "name": "TV",
+   "answer": [
+    "tv",
+    ""
+   ]
+  },
+  {
+   "name": "HD",
+   "answer": [
+    "hd",
+    ""
+   ]
+  },
+  {
+   "name": "24 News",
+   "answer": [
+    "24news",
+    "24news"
+   ]
+  },
+  {
+   "name": "Zee Keralam SD",
+   "answer": [
+    "zeekeralamsd",
+    "zeekeralam"
+   ]
+  },
+  {
+   "name": "Sun Surya HD - Dolby Vision",
+   "answer": [
+    "sunsuryahddolbyvision",
+    "sunsuryadolbyvision"
+   ]
+  },
+  {
+   "name": "İstanbul Çhannel 4K",
+   "answer": [
+    "stanbulhannel4k",
+    "stanbulhannel"
+   ]
+  },
+  {
+   "name": "മനോരമ ന്യൂസ്",
+   "answer": [
+    "",
+    ""
+   ]
+  },
+  {
+   "name": "DD Sahyadri.",
+   "answer": [
+    "ddsahyadri",
+    "ddsahyadri"
+   ]
+  },
+  {
+   "name": "  &TV  ",
+   "answer": [
+    "andtv",
+    "and"
+   ]
+  },
+  {
+   "name": "Channel 4",
+   "answer": [
+    "channel4",
+    "4"
+   ]
+  },
+  {
+   "name": "Star.Sports_1-HD",
+   "answer": [
+    "starsports1hd",
+    "starsports1"
+   ]
+  },
+  {
+   "name": "",
+   "answer": [
+    "",
+    ""
+   ]
+  }
+ ],
+ "times": [
+  {
+   "text": "20261225183000 +0530",
+   "answer": 1798203600000
+  },
+  {
+   "text": "20261225130000 +0000",
+   "answer": 1798203600000
+  },
+  {
+   "text": "20261225130000",
+   "answer": 1798203600000
+  },
+  {
+   "text": "202612251300",
+   "answer": 1798203600000
+  },
+  {
+   "text": "20261225",
+   "answer": 1798156800000
+  },
+  {
+   "text": "20261225183000+05:30",
+   "answer": 1798203600000
+  },
+  {
+   "text": "20261224200000 -0500",
+   "answer": 1798160400000
+  },
+  {
+   "text": "20261231235959 +0000",
+   "answer": 1798761599000
+  },
+  {
+   "text": "20270101000000 +0000",
+   "answer": 1798761600000
+  },
+  {
+   "text": "20261325000000",
+   "answer": null
+  },
+  {
+   "text": "20261232000000",
+   "answer": null
+  },
+  {
+   "text": "20261225240000",
+   "answer": null
+  },
+  {
+   "text": "2026122518",
+   "answer": 1798221600000
+  },
+  {
+   "text": "nonsense",
+   "answer": null
+  },
+  {
+   "text": "",
+   "answer": null
+  },
+  {
+   "text": "  20261225183000 +0530  ",
+   "answer": 1798203600000
+  },
+  {
+   "text": "19691231235959 +0000",
+   "answer": null
+  },
+  {
+   "text": "00261225000000",
+   "answer": null
+  }
+ ],
+ "iso": [
+  {
+   "text": "2026-12-25T17:30:00.000Z",
+   "answer": 1798219800000
+  },
+  {
+   "text": "2026-12-25T17:30:00Z",
+   "answer": 1798219800000
+  },
+  {
+   "text": "2026-12-25T17:30Z",
+   "answer": 1798219800000
+  },
+  {
+   "text": "2026-12-25T23:00:00+05:30",
+   "answer": 1798219800000
+  },
+  {
+   "text": "2026-12-25T12:00:00.5-0500",
+   "answer": 1798218000000
+  },
+  {
+   "text": "2026-12-25T17:30:00",
+   "answer": 1798219800000
+  },
+  {
+   "text": "2026-12-25 17:30:00Z",
+   "answer": null
+  },
+  {
+   "text": "2026-13-25T17:30:00Z",
+   "answer": null
+  },
+  {
+   "text": "",
+   "answer": null
+  },
+  {
+   "text": "soon",
+   "answer": null
+  },
+  {
+   "text": "1969-12-31T23:59:59Z",
+   "answer": null
+  }
+ ],
+ "texts": [
+  {
+   "raw": "Tom &amp; Jerry",
+   "answer": "Tom & Jerry"
+  },
+  {
+   "raw": "  spaced \n\t out  ",
+   "answer": "spaced out"
+  },
+  {
+   "raw": "<![CDATA[Fast & <Furious>]]>",
+   "answer": "Fast & <Furious>"
+  },
+  {
+   "raw": "D&apos;Souza &quot;live&quot; &lt;3",
+   "answer": "D'Souza \"live\" <3"
+  },
+  {
+   "raw": "&#65;&#x42;&#x1F600;&#0;&#xD800;&#1114112;",
+   "answer": "AB😀"
+  },
+  {
+   "raw": "caf&eacute; &unknown; &amp",
+   "answer": "caf&eacute; &unknown; &amp"
+  },
+  {
+   "raw": "one<br/>two <b>three</b>",
+   "answer": "one two three"
+  },
+  {
+   "raw": "non&nbsp;breaking",
+   "answer": "non breaking"
+  },
+  {
+   "raw": "",
+   "answer": ""
+  },
+  {
+   "raw": " ",
+   "answer": ""
+  }
+ ],
+ "guides": [
+  {
+   "what": "a guide read by name",
+   "byName": true,
+   "now": 1798200000000,
+   "chunk": 23,
+   "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<tv generator-info-name=\"made up\">\n<channel id=\"101\"><display-name>Asianet HD</display-name><icon src=\"https://x.test/a.png\"></icon></channel><channel id=\"102\"><display-name lang=\"en\">Asianet Movies HD</display-name></channel>\n<channel id=\"103\"><display-name>Kairali WE TV</display-name></channel><channel id=\"104\"><display-name>Colors</display-name></channel><channel id=\"105\"><display-name>Colors HD</display-name></channel><channel id=\"106\"><display-name>News &amp; Views</display-name><display-name>N&amp;V</display-name></channel><channel id=\"107\"><display-name>Zee Keralam HD</display-name></channel><channel id=\"108\"/><channels-not-ours id=\"999\"><display-name>Asianet Plus</display-name></channels-not-ours><programme start=\"20261225153000 +0530\" stop=\"20261225170000 +0530\" channel=\"101\"><title>Santhwanam</title><desc>A family holds together.</desc><category>Series</category><icon src=\"x\"></icon></programme><programme start=\"20261225170000 +0530\" stop=\"20261225180000 +0530\" channel=\"101\"><title lang=\"ml\">Kudumbavilakku &amp; friends</title><sub-title>Episode 412</sub-title><desc lang=\"en\">Sumithra&#39;s day &lt;live&gt;\n   goes   on.</desc><category>Series</category></programme>\n<programme stop=\"20261225193000 +0530\" channel=\"101\" start=\"20261225180000 +0530\"><title><![CDATA[Mounaragam <2>]]></title><desc></desc></programme><programme start=\"20261225193000 +0530\" stop=\"20261225203000 +0530\" channel=\"101\"><title></title><desc>No title, so not kept.</desc></programme><programme start=\"20261224113000 +0530\" stop=\"20261224123000 +0530\" channel=\"101\"><title>Long over</title></programme><programme start=\"20261227093000 +0530\" stop=\"20261227103000 +0530\" channel=\"101\"><title>Too far ahead</title></programme><programme start=\"20261225203000 +0530\" stop=\"20261225193000 +0530\" channel=\"101\"><title>Ends before it starts</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225183000 +0530\" channel=\"102\"><title>Hridayapoorvam</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225183000 +0530\" channel=\"103\"><title>Patturumal</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225173000 +0530\" channel=\"104\"><title>Only one on the SD channel</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225173000 +0530\" channel=\"105\"><title>First on HD</title></programme><programme start=\"20261225173000 +0530\" stop=\"20261225183000 +0530\" channel=\"105\"><title>Second on HD</title></programme><programme start=\"20261225173000 +0530\" stop=\"20261225193000 +0530\" channel=\"105\"><title>Same start, listed twice</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225183000 +0530\" channel=\"106\"><title>Talk</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225183000 +0530\" channel=\"107\"><title>Not one of ours</title></programme><programme start=\"20261225163000 +0530\" stop=\"20261225183000 +0530\" channel=\"999\"><title>Never declared, and no id of ours</title></programme>\n</tv>\n",
+   "ours": [
+    [
+     "Asianet.in@HD",
+     "Asianet HD"
+    ],
+    [
+     "AsianetMovies.in@SD",
+     "Asianet Movies"
+    ],
+    [
+     "KairaliWe.in@SD",
+     "Kairali We"
+    ],
+    [
+     "Colors.in@SD",
+     "Colors"
+    ],
+    [
+     "u:abc",
+     "News and Views"
+    ],
+    [
+     "Nobody.in@SD",
+     "Nobody Knows TV"
+    ],
+    [
+     "AsianetPlus.in@SD",
+     "Asianet Plus"
+    ]
+   ],
+   "answer": {
+    "Asianet.in@HD": [
+     [
+      1798192800000,
+      1798198200000,
+      "Santhwanam",
+      "",
+      "A family holds together.",
+      "Series"
+     ],
+     [
+      1798198200000,
+      1798201800000,
+      "Kudumbavilakku & friends",
+      "Episode 412",
+      "Sumithra's day <live> goes on.",
+      "Series"
+     ],
+     [
+      1798201800000,
+      1798207200000,
+      "Mounaragam <2>",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "AsianetMovies.in@SD": [
+     [
+      1798196400000,
+      1798203600000,
+      "Hridayapoorvam",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "KairaliWe.in@SD": [
+     [
+      1798196400000,
+      1798203600000,
+      "Patturumal",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "Colors.in@SD": [
+     [
+      1798196400000,
+      1798200000000,
+      "First on HD",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798200000000,
+      1798203600000,
+      "Second on HD",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "u:abc": [
+     [
+      1798196400000,
+      1798203600000,
+      "Talk",
+      "",
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "what": "a guide read by id only",
+   "byName": false,
+   "now": 1798200000000,
+   "chunk": 40,
+   "xml": "<tv><channel id=\"Asianet.in@HD\"><display-name>Asianet</display-name></channel><channel id=\"mazhavilmanorama.in@SD\"><display-name>Mazhavil</display-name></channel><channel id=\"DW.de@English\"><display-name>DW</display-name></channel><channel id=\"BBCNews.uk\"><display-name>Manorama News</display-name></channel><programme start='20261225110000 +0000' stop='20261225130000 +0000' channel='Asianet.in@HD'><title>By exact id</title></programme><programme start=\"202612251100\" stop=\"202612251300\" channel=\"mazhavilmanorama.in@SD\"><title>By id, case aside, feed aside</title></programme><programme start=\"20261225110000 +0000\" stop=\"20261225130000 +0000\" channel=\"DW.de@English\"><title>Ours has no feed</title></programme><programme start=\"20261225110000 +0000\" stop=\"20261225130000 +0000\" channel=\"BBCNews.uk\"><title>Shares a name with one of ours, but this guide goes by id</title></programme><programme start=\"20261225110000 +0000\" stop=\"20261225130000 +0000\" channel=\"KairaliTV.in@SD\"><title>Never declared, but the id is ours</title></programme></tv>",
+   "ours": [
+    [
+     "Asianet.in@HD",
+     "Asianet HD"
+    ],
+    [
+     "MazhavilManorama.in@HD",
+     "Mazhavil Manorama HD"
+    ],
+    [
+     "DW.de",
+     "DW"
+    ],
+    [
+     "ManoramaNews.in@SD",
+     "Manorama News"
+    ],
+    [
+     "KairaliTV.in@SD",
+     "Kairali TV"
+    ],
+    [
+     "kairalitv.in",
+     "Kairali TV again"
+    ]
+   ],
+   "answer": {
+    "Asianet.in@HD": [
+     [
+      1798196400000,
+      1798203600000,
+      "By exact id",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "MazhavilManorama.in@HD": [
+     [
+      1798196400000,
+      1798203600000,
+      "By id, case aside, feed aside",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "DW.de": [
+     [
+      1798196400000,
+      1798203600000,
+      "Ours has no feed",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "KairaliTV.in@SD": [
+     [
+      1798196400000,
+      1798203600000,
+      "Never declared, but the id is ours",
+      "",
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "what": "a guide with no programmes at all",
+   "byName": true,
+   "now": 1798200000000,
+   "chunk": 50,
+   "xml": "<tv><channel id=\"1\"><display-name>Asianet HD</display-name></channel></tv>",
+   "ours": [
+    [
+     "Asianet.in@HD",
+     "Asianet HD"
+    ]
+   ],
+   "answer": {}
+  },
+  {
+   "what": "not a guide",
+   "byName": true,
+   "now": 1798200000000,
+   "chunk": 9,
+   "xml": "<html><body>Not found <programme</body></html>",
+   "ours": [
+    [
+     "Asianet.in@HD",
+     "Asianet HD"
+    ]
+   ],
+   "answer": {}
+  }
+ ],
+ "atlas": [
+  {
+   "what": "a schedule as Broadcast Atlas gives it",
+   "now": 1798200000000,
+   "json": {
+    "channel": {
+     "id": "x"
+    },
+    "programmes": [
+     {
+      "start": "2026-12-25T13:00:00.000Z",
+      "stop": "2026-12-25T14:00:00.000Z",
+      "title": "Second",
+      "subtitle": null,
+      "category": null,
+      "description": null
+     },
+     {
+      "start": "2026-12-25T11:30:00.000Z",
+      "stop": "2026-12-25T13:00:00.000Z",
+      "title": " First &amp; foremost ",
+      "subtitle": "Part 2",
+      "category": "News",
+      "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "start": "2026-12-25T13:00:00.000Z",
+      "stop": "2026-12-25T15:00:00.000Z",
+      "title": "Same start again",
+      "subtitle": null,
+      "category": null,
+      "description": null
+     },
+     {
+      "start": "2026-12-24T01:00:00.000Z",
+      "stop": "2026-12-24T02:00:00.000Z",
+      "title": "Yesterday",
+      "subtitle": null,
+      "category": null,
+      "description": null
+     },
+     {
+      "start": "2026-12-25T14:00:00.000Z",
+      "stop": "2026-12-25T15:00:00.000Z",
+      "title": null,
+      "subtitle": null,
+      "category": null,
+      "description": null
+     },
+     {
+      "start": "bad",
+      "stop": "2026-12-25T15:00:00.000Z",
+      "title": "Bad start",
+      "subtitle": null,
+      "category": null,
+      "description": null
+     },
+     {
+      "start": "2026-12-25T15:00:00.000Z",
+      "stop": "2026-12-25T16:00:00.000Z",
+      "title": 12,
+      "subtitle": 3,
+      "category": [
+       "a"
+      ],
+      "description": {
+       "x": 1
+      }
+     }
+    ]
+   },
+   "answer": [
+    [
+     1798198200000,
+     1798203600000,
+     "First & foremost",
+     "Part 2",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+     "News"
+    ],
+    [
+     1798203600000,
+     1798207200000,
+     "Second",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "what": "an empty answer",
+   "now": 1798200000000,
+   "json": {
+    "programmes": []
+   },
+   "answer": []
+  },
+  {
+   "what": "no programmes field",
+   "now": 1798200000000,
+   "json": {
+    "error": {
+     "code": "not_found"
+    }
+   },
+   "answer": []
+  }
+ ],
+ "moments": [
+  {
+   "what": "in the middle of a programme",
+   "list": [
+    [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798196400000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798203600000,
+     1798207200000,
+     "C",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798207200000,
+     1798210800000,
+     "L0",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798210800000,
+     1798214400000,
+     "L1",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798214400000,
+     1798218000000,
+     "L2",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798218000000,
+     1798221600000,
+     "L3",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798221600000,
+     1798225200000,
+     "L4",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798225200000,
+     1798228800000,
+     "L5",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798228800000,
+     1798232400000,
+     "L6",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798232400000,
+     1798236000000,
+     "L7",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798236000000,
+     1798239600000,
+     "L8",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798200000000,
+   "answer": {
+    "now": [
+     1798196400000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ],
+    "next": [
+     1798203600000,
+     1798207200000,
+     "C",
+     "",
+     "",
+     ""
+    ],
+    "later": [
+     [
+      1798207200000,
+      1798210800000,
+      "L0",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798210800000,
+      1798214400000,
+      "L1",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798214400000,
+      1798218000000,
+      "L2",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798218000000,
+      1798221600000,
+      "L3",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798221600000,
+      1798225200000,
+      "L4",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798225200000,
+      1798228800000,
+      "L5",
+      "",
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "what": "exactly as one ends and the next begins",
+   "list": [
+    [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798196400000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798203600000,
+     1798207200000,
+     "C",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798207200000,
+     1798210800000,
+     "L0",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798210800000,
+     1798214400000,
+     "L1",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798214400000,
+     1798218000000,
+     "L2",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798218000000,
+     1798221600000,
+     "L3",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798221600000,
+     1798225200000,
+     "L4",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798225200000,
+     1798228800000,
+     "L5",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798228800000,
+     1798232400000,
+     "L6",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798232400000,
+     1798236000000,
+     "L7",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798236000000,
+     1798239600000,
+     "L8",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798203600000,
+   "answer": {
+    "now": [
+     1798203600000,
+     1798207200000,
+     "C",
+     "",
+     "",
+     ""
+    ],
+    "next": [
+     1798207200000,
+     1798210800000,
+     "L0",
+     "",
+     "",
+     ""
+    ],
+    "later": [
+     [
+      1798210800000,
+      1798214400000,
+      "L1",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798214400000,
+      1798218000000,
+      "L2",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798218000000,
+      1798221600000,
+      "L3",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798221600000,
+      1798225200000,
+      "L4",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798225200000,
+      1798228800000,
+      "L5",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798228800000,
+      1798232400000,
+      "L6",
+      "",
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "what": "before the first",
+   "list": [
+    [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798196400000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798203600000,
+     1798207200000,
+     "C",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798207200000,
+     1798210800000,
+     "L0",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798210800000,
+     1798214400000,
+     "L1",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798214400000,
+     1798218000000,
+     "L2",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798218000000,
+     1798221600000,
+     "L3",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798221600000,
+     1798225200000,
+     "L4",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798225200000,
+     1798228800000,
+     "L5",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798228800000,
+     1798232400000,
+     "L6",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798232400000,
+     1798236000000,
+     "L7",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798236000000,
+     1798239600000,
+     "L8",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798189200000,
+   "answer": {
+    "now": null,
+    "next": [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    "later": [
+     [
+      1798196400000,
+      1798203600000,
+      "B",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798203600000,
+      1798207200000,
+      "C",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798207200000,
+      1798210800000,
+      "L0",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798210800000,
+      1798214400000,
+      "L1",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798214400000,
+      1798218000000,
+      "L2",
+      "",
+      "",
+      ""
+     ],
+     [
+      1798218000000,
+      1798221600000,
+      "L3",
+      "",
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "what": "a gap, the next one soon",
+   "list": [
+    [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798201800000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798200000000,
+   "answer": {
+    "now": null,
+    "next": [
+     1798201800000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ],
+    "later": []
+   }
+  },
+  {
+   "what": "a gap, the next one hours away",
+   "list": [
+    [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798210800000,
+     1798214400000,
+     "B",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798200000000,
+   "answer": null
+  },
+  {
+   "what": "the last programme",
+   "list": [
+    [
+     1798196400000,
+     1798203600000,
+     "A",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798200000000,
+   "answer": {
+    "now": [
+     1798196400000,
+     1798203600000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    "next": null,
+    "later": []
+   }
+  },
+  {
+   "what": "after everything",
+   "list": [
+    [
+     1798192800000,
+     1798196400000,
+     "A",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798196400000,
+     1798203600000,
+     "B",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798203600000,
+     1798207200000,
+     "C",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798207200000,
+     1798210800000,
+     "L0",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798210800000,
+     1798214400000,
+     "L1",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798214400000,
+     1798218000000,
+     "L2",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798218000000,
+     1798221600000,
+     "L3",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798221600000,
+     1798225200000,
+     "L4",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798225200000,
+     1798228800000,
+     "L5",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798228800000,
+     1798232400000,
+     "L6",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798232400000,
+     1798236000000,
+     "L7",
+     "",
+     "",
+     ""
+    ],
+    [
+     1798236000000,
+     1798239600000,
+     "L8",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "at": 1798272000000,
+   "answer": null
+  },
+  {
+   "what": "nothing listed",
+   "list": [],
+   "at": 1798200000000,
+   "answer": null
+  }
+ ]
+}
