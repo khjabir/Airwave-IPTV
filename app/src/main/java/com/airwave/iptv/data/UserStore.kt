@@ -82,9 +82,28 @@ object UserStore {
     /** What the catalogue is built around. Changes whenever a choice that reshapes the lists changes. */
     val taste: StateFlow<Taste> = _taste
 
+    private val _welcoming = MutableStateFlow(false)
+    /** Whether the welcome step is due: on a first install, until its Start button is pressed. */
+    val welcoming: StateFlow<Boolean> = _welcoming
+
     fun init(context: Context) {
-        if (!::prefs.isInitialized) reload(context)
+        if (!::prefs.isInitialized) { reload(context); greet(context) }
     }
+
+    /** Someone who has just installed the app is asked what Home should open on. Someone who updates it has a Home already. */
+    fun greet(context: Context) {
+        if (!prefs.contains(WELCOMED) && prefs.all.isEmpty() && justInstalled(context)) prefs.edit().putBoolean(WELCOMED, false).apply()
+        _welcoming.value = !prefs.getBoolean(WELCOMED, true)
+    }
+
+    fun welcomed() {
+        prefs.edit().putBoolean(WELCOMED, true).apply()
+        _welcoming.value = false
+    }
+
+    private fun justInstalled(context: Context) = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
+    }.getOrDefault(false)
 
     /** Reads everything again from what is saved. The app does this once; tests do it to start clean. */
     fun reload(context: Context) {
@@ -92,8 +111,8 @@ object UserStore {
         _favourites.value = load("favourites")
         _recents.value = load("recents")
         // Absent means "never chosen": the project's defaults. Empty means the viewer chose none.
-        language = prefs.getString("homeLanguage", CatalogBuilder.MALAYALAM)?.ifEmpty { null }
-        country = prefs.getString("homeCountry", CatalogBuilder.INDIA)?.ifEmpty { null }
+        language = prefs.getString("homeLanguage", Taste().language)?.ifEmpty { null }
+        country = prefs.getString("homeCountry", Taste().country)?.ifEmpty { null }
         _hiddenChannels.value = load("hiddenChannels").toSet()
         _hiddenCategories.value = load("hiddenCategories").map { if (it == NO_CATEGORY_SAVED) Taste.NO_CATEGORY else it }.toSet()
         _hideBroken.value = prefs.getBoolean("hideBroken", false)
@@ -313,4 +332,5 @@ object UserStore {
     }
 
     private const val NO_CATEGORY_SAVED = "-"
+    private const val WELCOMED = "welcomed"
 }

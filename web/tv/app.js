@@ -12,6 +12,7 @@ import { Reminders } from "./remind.js";
 import { Pin, LENGTH as PIN_LENGTH } from "./pin.js";
 import { linkOf, nameFrom, idOf, parseOwn } from "./own.js";
 import { writeSetup, readSetup, setupLink, setupFromLink } from "./setup.js";
+import { Welcome, KEY_WELCOMED, isFirstVisit } from "./welcome.js";
 import { tr, useWords, tongue, TONGUES, languageName, countryName, dressPage } from "./words.js";
 
 // The same three files the Android app reads. They are rebuilt by iptv-org, so the app follows them.
@@ -246,6 +247,9 @@ async function refresh() {
   return result;
 }
 
+/** The list is on its way and there is nothing else to look at. */
+const bootWait = () => $("boot")?.replaceChildren(h("div", { class: "spinner" }), h("p", { text: tr("Fetching the channel list") }));
+
 /** There is something to show: the splash dissolves over it. Everything beneath can be used already. */
 function endSplash() {
   const el = $("splash");
@@ -259,7 +263,7 @@ function bootError() {
   endSplash();
   const again = h("button", { class: "pill", data: { focus: "", act: "refresh" }, type: "button" }, icon(ICON.refresh), tr("Try again"));
   $("boot").replaceChildren(h("h2", { class: "heading", text: tr("No channel list yet") }), h("p", { text: state.error }), again);
-  if (state.keys) focus(again);
+  if (state.keys && !welcome.open) focus(again);
 }
 
 // ----------------------------------------------------------- user's lists
@@ -1245,6 +1249,7 @@ async function takeSetup(s) {
   store.set(KEY_TASTE, state.taste);
   if (s.look) setLook(s.look);
   if (s.words !== null) { state.words = s.words; store.set(KEY_WORDS, s.words); await speak(); }
+  store.set(KEY_WELCOMED, true); // someone who brings a setup along has nothing left to be asked
   reorganize(); loadOwn(false);
   toast(tr("Received: {0} favourites and {1} playlists.", s.favourites.length, s.lists.length));
 }
@@ -1302,7 +1307,7 @@ function renderGuidePage() {
 let round = 0;
 /** Once a minute while the page is looked at: what is on moves along, and the guides are asked again when they are old. */
 function minute() {
-  if (document.hidden || !state.catalog) return;
+  if (document.hidden || !state.catalog || welcome.open) return; // (what is worth looking up depends on the country chosen in the welcome)
   if (state.guide) { if (round % 10 === 0) fillGuide(unmetered()); else { paintTitles(); if (current === screens.guide) guideView.tick(); } }
   if (round === 0) checkSoon();
   round++;
@@ -1434,7 +1439,7 @@ function apply(built) {
   state.all = built.all; state.at = built.at;
   state.catalog = C.organize(state.all, state.at, effectiveTaste(), ownPairs());
   $("boot")?.remove();
-  if (first) { renderAll(); if (!resumeLast()) route(true); if (state.keys && !player.isOpen) focusDefault(); endSplash(); }
+  if (first) { renderAll(); if (!resumeLast()) route(true); if (state.keys && !player.isOpen) focusDefault(); if (!welcome.open) endSplash(); }
   else keepingFocus(renderAll);
 }
 
@@ -1630,6 +1635,7 @@ function focus(el, instant = false) {
 }
 
 function focusDefault() {
+  if (welcome.open) return welcome.focusEntry();
   if (player.isOpen) return focus((player.panel && player.currentCard()) || firstIn(playerEl));
   focus(entryOf(current) || activeTab());
 }
@@ -1839,6 +1845,7 @@ const isTyping = (el) => el instanceof HTMLInputElement || el instanceof HTMLTex
 function goBack() {
   const active = document.activeElement;
   if (isTyping(active)) active.blur();
+  if (welcome.open) return welcome.back();
   if (guideView.close()) { if (state.keys && guideView.grid) focus(guideView.grid); return; }
   if (state.setup) return leaveSetup();
   if (current === screens.list) return canGoBack() ? history.back() : go("#/browse", { replace: true });
@@ -2044,7 +2051,7 @@ document.addEventListener("click", (e) => {
       if (state.keys) focus(screens.browse.querySelector(".pill.selected"));
       return;
     case "refresh":
-      if (!state.catalog) $("boot").replaceChildren(h("div", { class: "spinner" }), h("p", { text: tr("Fetching the channel list") }));
+      if (!state.catalog) bootWait();
       return refresh().then((result) => {
         if (result === "changed") toast(tr("Channel list updated: {0}", count(state.catalog.channels.length)));
         else if (result === "same") toast(tr("The channel list is up to date"));
@@ -2057,7 +2064,7 @@ document.addEventListener("click", (e) => {
   }
 });
 
-window.addEventListener("popstate", () => route());
+window.addEventListener("popstate", () => { if (welcome.open) welcome.popped(); else route(); });
 window.addEventListener("hashchange", () => route());
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; renderSettings(); });
 window.addEventListener("appinstalled", () => { installEvent = null; renderSettings(); toast(tr("Airwave is installed on this device.")); });
@@ -2067,15 +2074,49 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.catalog && Date.now() - state.catalog.updatedAt > STALE_MS) refresh();
 });
 
+// --------------------------------------------------------------- the first visit
+
+/** Where this browser says it is: its region and its language, as the channel list names them. */
+const device = (() => {
+  try {
+    const here = new Intl.Locale(navigator.language);
+    return { country: here.region || null, language: new Intl.DisplayNames(["en"], { type: "language" }).of(here.language) };
+  } catch { return {}; }
+})();
+const inEnglish = (code) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(code) || code; } catch { return code; } };
+const welcome = new Welcome({
+  h, icon, ICON, tr, tongue, focus, appEl, under: [rail, content], device, start: C.DEFAULT_TASTE,
+  keys: () => state.keys, taste: () => state.taste, choose: setTaste,
+  country: countryName, english: inEnglish, language: languageName, flag: C.flag,
+  sorry: () => toast(tr("Couldn't fetch the channel list. Check the connection and try again.")),
+  done: () => {
+    store.set(KEY_WELCOMED, true);
+    if (!state.catalog && !state.error) bootWait();
+    if (state.keys) focusDefault();
+    minute();
+  },
+});
+const GREETING_MS = 1100; // how long the splash stays before the welcome: long enough to be seen, not to be waited for
+
+async function greet() {
+  store.set(KEY_WELCOMED, false);
+  welcome.show();
+  const left = moves() ? GREETING_MS - performance.now() : 0;
+  if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+  endSplash();
+}
+
 // ------------------------------------------------------------------- start
 
 async function start() {
   loadUser();
+  const first = isFirstVisit(store, [KEY_CHECKED, KEY_TASTE, KEY_FAV, KEY_RECENT, KEY_LISTS, KEY_LOOK, KEY_WORDS], location.hash);
   if (await useWords(state.words) !== "en") dressPage(rail, playerEl, $("splash"));
   root.lang = tongue();
   useHealth(store.get(KEY_HEALTH, null));
   loadHealth();
   if (looksLikeTv) setKeys(true);
+  if (first) greet();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/tv/sw.js", { scope: "/tv/" }).catch(() => { /* the app works without it */ });
 
   // What was saved last time shows at once; the network is asked afterwards.

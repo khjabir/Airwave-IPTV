@@ -23,6 +23,7 @@ android {
     sourceSets["main"].kotlin.srcDir(if (withCast) "src/cast/java" else "src/nocast/java")
     // The translations are shared with the web app: web/tv/lang/ml.json becomes the asset ml.json.
     sourceSets["main"].assets.srcDir("../web/tv/lang")
+    sourceSets["main"].assets.srcDir("../web/tv/shared")
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -31,8 +32,8 @@ android {
         applicationId = "com.airwave.iptv"
         minSdk = 24
         targetSdk = 37
-        versionCode = 12
-        versionName = "2.0.1"
+        versionCode = 13
+        versionName = "2.1"
     }
     buildFeatures { compose = true }
 

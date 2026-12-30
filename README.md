@@ -46,8 +46,9 @@
 - **Every channel in the iptv-org list**, about 13,000 at the time of writing, organised by
   category, language and country, with search.
 - **Your language and country first.** Home opens on one language, then one country, then the
-  world. It starts as Malayalam and India; Settings changes both. Movies, music and entertainment
-  lead every list.
+  world. The first start asks which, with India and Malayalam filled in: one press on "Start
+  watching" and you are in. Settings changes both later. Movies, music and entertainment lead every
+  list.
 - **Three looks, chosen in Settings.** Pure black, the default: flat and true black, at home on
   OLED screens and easy on older TVs. Glass: see-through panels over soft light that takes its
   colour from the channel you are on. Backwater: the original teal evening. Screens, the highlight
@@ -250,6 +251,17 @@ The Android app has none of these limits, which is why the website offers both.
 
 Home shows rows; the last card of a long row opens the full list. Browse lists every category,
 language and country. In the browser, `?` lists every key.
+
+### The first start
+
+A new install, or a first visit in a browser, opens on one short step: the country and the language
+that come first on Home. India and Malayalam are filled in and "Start watching" has the highlight, so
+one press or tap is enough. To change either, open it: the likely ones come first (where the device
+says it is, and what that country's channels speak), then all from A to Z. On a phone or in a browser
+you can type instead, short names such as "UAE" included. The channels load while you choose.
+
+Nobody who updates, or who has used the web app before, is asked. A shared channel link opens the
+channel first.
 
 ### Settings
 
@@ -502,7 +514,8 @@ The Glass look is built to cost the same as a flat one:
 
 ### The splash
 
-The splash covers real waiting and adds none of its own: there is no minimum time. When the
+The splash covers real waiting and adds none of its own: there is no minimum time, except on the very
+first start, where it stays for about a second before the welcome. When the
 channels are ready, Home is built under it with the remote already on the first card, and the
 splash dissolves over it without taking a press or a touch. If the wait passes a second and a half
 it says what it is waiting for, and if the list cannot be fetched it makes way for the message.
@@ -604,8 +617,9 @@ Corrections to the Malayalam are welcome.
 | Colours and type, or a look of your own | `Tones` in `ui/Theme.kt`, and the `data-look` blocks at the top of `web/tv/app.css` |
 | Logo, icon and TV banner | `docs/logo.svg` is the mark itself. The app's copies: PNGs under `app/src/main/res/mipmap-*` and `drawable-*`, `drawable/splash_mark.xml`, `drawable/ic_stat_airwave.xml`, and `Mark` in `ui/Splash.kt`, which draws it moving. The web's: `web/assets/icons/`, and the splash in `web/tv/index.html` |
 
-A fresh install opens for a Malayalam-speaking household, and every viewer can change that in
-Settings. Change the defaults above and your own build starts Tamil-first or Hindi-first; change
+A fresh install offers India and Malayalam, and every viewer can change that on the first start or
+in Settings. The countries and languages offered there are in `web/tv/shared/places.json`, which
+`node scripts/make-places.mjs` makes again from the current channel list. Change the defaults above and your own build starts Tamil-first or Hindi-first; change
 `organize()` and it becomes a sports-first app.
 
 ## Build from source
@@ -717,6 +731,7 @@ app/src/main/
       Handover.kt                copying a setup from one device to another; Qr.kt draws the code
       Pin.kt                     the PIN in front of the adult category
       Words.kt                   the app's words in other languages
+      Places.kt                  the countries and languages the first start offers
       M3uParser.kt               reads the playlists
       StreamsJson.kt             reads the backup-stream file
       CatalogBuilder.kt          merges them and decides what goes where
@@ -730,6 +745,7 @@ app/src/main/
       Components.kt              cards, buttons, remote and touch handling
       Glyphs.kt                  the player's own icons
       Splash.kt                  the splash: the mark with its wave moving, until there are channels
+      Welcome.kt                 the first start: which country and language come first
       Logo.kt                    the tile a logo sits on, and its initials when it has none
       LogoDress.kt               how a logo is made to fit a dark tile (the same rules as web/tv/logo.js)
       Screens.kt                 Home, Browse, Favourites, Search
@@ -764,7 +780,9 @@ web/
     guideview.js                 the TV guide page (as GuideScreen.kt)
     own.js, setup.js, pin.js,
     checker.js, remind.js        the same as OwnLists, Handover, Pin, Checker and Reminders above
+    welcome.js                   the first visit (as Welcome.kt)
     words.js, lang/ml.json       the translations, shared with the Android app
+    shared/places.json           countries and languages for the first start, shared with the Android app
     sw.js, manifest.webmanifest  what makes it installable and usable offline
     vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves
   test/                          tests for catalog.js, logo.js and the stream check
@@ -773,6 +791,7 @@ scripts/
   serve-web.mjs                  a local server for public/
   check-streams.mjs              the nightly stream check
   workflows/stream-check.yml     runs it every night on GitHub, once copied to .github/workflows
+  make-places.mjs                makes places.json again from the current channel list
   release.sh                     builds, signs and checks the APK to publish
 signing/                         your keys. Not in the repository
 vercel.json                      tells Vercel how to build and serve the site

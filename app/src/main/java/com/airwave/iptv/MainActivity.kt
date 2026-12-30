@@ -115,6 +115,7 @@ import com.airwave.iptv.ui.PressState
 import com.airwave.iptv.ui.SearchScreen
 import com.airwave.iptv.ui.SettingsScreen
 import com.airwave.iptv.ui.Splash
+import com.airwave.iptv.ui.Welcome
 import com.airwave.iptv.ui.Txt
 import com.airwave.iptv.ui.Type
 import com.airwave.iptv.ui.openYouTube
@@ -138,7 +139,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Repo.refreshIfStale() // a TV app can stay open for days; pick up list changes without a restart
         Updates.check(this) // asks the project's page at most once a day
-        Checker.menusInFront(this)
+        if (!UserStore.welcoming.value) Checker.menusInFront(this) // during the welcome it is not settled yet which channels come first
         keepGuide()
     }
 
@@ -150,6 +151,7 @@ class MainActivity : ComponentActivity() {
     private fun keepGuide() {
         guideJob?.cancel()
         guideJob = lifecycleScope.launch {
+            UserStore.welcoming.first { !it } // the guide depends on the country chosen there
             UserStore.guide.collectLatest { on ->
                 if (!on) { Guide.clear(); return@collectLatest }
                 Repo.state.first { it.catalog != null }
@@ -235,14 +237,20 @@ fun MainScreen() {
     val update by Updates.available.collectAsStateWithLifecycle()
     val asking by Updates.asking.collectAsStateWithLifecycle()
     val install by Updates.install.collectAsStateWithLifecycle()
+    val welcoming by UserStore.welcoming.collectAsStateWithLifecycle()
     val keeper = rememberSaveableStateHolder()
     val offered = update
-    if (asking && offered != null) {
+    if (asking && offered != null && !welcoming) {
         UpdatePrompt(offered, Updates.installed(context), install, onDownload = { Updates.download(context, offered) }, onLater = { Updates.later(context) })
         BackHandler { Updates.later(context) }
     } else {
         // Kept, so the tab that was open is still open when the offer has been answered.
-        keeper.SaveableStateProvider("main") { MainContent(state, favouriteIds, recentIds, actions, ask, onAnswered = { Asks.pending.value = null }) }
+        keeper.SaveableStateProvider("main") { 
+            MainContent(
+                state, favouriteIds, recentIds, actions, ask, onAnswered = { Asks.pending.value = null },
+                welcoming = welcoming, onWelcomed = { UserStore.welcomed(); Checker.menusInFront(context) },
+            )
+        }
     }
 }
 
@@ -256,13 +264,23 @@ fun MainContent(
     /** A request from outside the app, answered once there is a channel list. */
     ask: Ask? = null,
     onAnswered: () -> Unit = {},
+    /** The first start after installing: what Home opens on is asked before Home is shown. */
+    welcoming: Boolean = false,
+    onWelcomed: () -> Unit = {},
 ) {
     val failed = state.error != null && !state.refreshing
+    // The welcome does not wait for the channels: the splash says the name, then makes way while they load.
+    var greeted by rememberSaveable { mutableStateOf(!welcoming) }
+    if (!greeted) LaunchedEffect(Unit) { if (Motion.full) delay(GREETING_MS); greeted = true }
     Box(Modifier.fillMaxSize().backdrop()) {
-        MainPages(state, failed, favouriteIds, recentIds, actions, ask, onAnswered)
-        Splash(waiting = state.catalog == null && !failed) // over the pages, which are built and ready beneath it as it goes
+        if (!welcoming) MainPages(state, failed, favouriteIds, recentIds, actions, ask, onAnswered)
+        else if (greeted) Welcome(onStart = onWelcomed)
+        Splash(waiting = if (welcoming) !greeted else state.catalog == null && !failed) // over the pages, which are built and ready beneath it as it goes
     }
 }
+
+/** How long the splash stays before the welcome: long enough to be seen, not to be waited for. */
+private const val GREETING_MS = 1_100L
 
 @Composable
 private fun MainPages(
