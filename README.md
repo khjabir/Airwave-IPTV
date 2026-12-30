@@ -646,9 +646,15 @@ but not for releases.
 **The key changed in version 2.0.** Up to 1.9 this project's builds were signed with a key that had
 been published in this repository by mistake, so anyone could have made a file that Android took for an
 update of Airwave. Since 2.0 there is a new key, and the APK carries a note signed by the old one that
-says the new one takes over. Android 9 and later read that note: 2.0 installs over 1.9 like any update,
-nothing is lost, and from then on a file signed with the old key alone is refused. Android 7 and 8 do
-not know such notes and go on accepting the old key, so on those install only files from this page.
+says the new one takes over. Android 9 and later read that note: 2.0.1 installs over any 1.x like an
+ordinary update, nothing is lost, and from then on a file signed with the old key alone is refused.
+Android 7 and 8 do not know such notes and go on accepting the old key, so on those install only files
+from this page.
+
+2.0 itself could not be installed over 1.x on Android 9 and later (`INSTALL_FAILED_DUPLICATE_PERMISSION`):
+its note left out the right to take over the app's own permission. 2.0.1 has it, and `scripts/release.sh`
+now stops when the note lacks it.
+
 The new key's certificate has the SHA-256 fingerprint
 
 ```
