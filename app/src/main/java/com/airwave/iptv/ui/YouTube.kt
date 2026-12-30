@@ -1,5 +1,6 @@
 package com.airwave.iptv.ui
 
+import com.airwave.iptv.data.tr
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -22,5 +23,5 @@ fun openYouTube(context: Context, url: String) {
         } catch (_: SecurityException) {
         }
     }
-    Toast.makeText(context, "Nothing on this device can open YouTube", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, tr("Nothing on this device can open YouTube"), Toast.LENGTH_SHORT).show()
 }

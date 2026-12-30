@@ -1,5 +1,6 @@
 package com.airwave.iptv.ui
 
+import com.airwave.iptv.data.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -31,14 +32,14 @@ fun UpdatePrompt(update: Update, installed: String, state: Install, onDownload: 
     Column(
         Modifier.fillMaxSize().backdrop().padding(horizontal = d.edge), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Txt("Airwave ${update.version} is ready", style = Type.heading)
+        Txt(tr("Airwave {0} is ready", update.version), style = Type.heading)
         Spacer(Modifier.height(10.dp))
         Txt(
             when (state) {
-                is Install.Downloading -> "Downloading: ${state.percent}%"
-                Install.Confirm -> "Android now asks whether to install it. The first time, it may ask you to allow Airwave to install apps: allow it, come back, and download again."
-                is Install.Failed -> "That didn't work. ${state.why}."
-                Install.Idle -> "You have $installed. This is a download$size from the project's own page. Android asks before it installs anything, and your favourites and settings stay as they are."
+                is Install.Downloading -> tr("Downloading: {0}%", state.percent)
+                Install.Confirm -> tr("Android now asks whether to install it. The first time, it may ask you to allow Airwave to install apps: allow it, come back, and download again.")
+                is Install.Failed -> tr("That didn't work. {0}.", tr(state.why))
+                Install.Idle -> tr("You have {0}. This is a download{1} from the project's own page. Android asks before it installs anything, and your favourites and settings stay as they are.", installed, size)
             },
             color = if (state is Install.Failed) Palette.Chethi else Palette.Mist, modifier = Modifier.widthIn(max = 520.dp),
         )
@@ -46,9 +47,9 @@ fun UpdatePrompt(update: Update, installed: String, state: Install, onDownload: 
         Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val busy = state is Install.Downloading
             if (!busy) key("get") {
-                PillButton(if (state is Install.Idle) "Download and install" else "Download again", onClick = onDownload, modifier = Modifier.focusRequester(first))
+                PillButton(if (state is Install.Idle) tr("Download and install") else tr("Download again"), onClick = onDownload, modifier = Modifier.focusRequester(first))
             }
-            key("later") { PillButton(if (state is Install.Idle) "Not now" else "Close", onClick = onLater, modifier = if (busy) Modifier.focusRequester(first) else Modifier) }
+            key("later") { PillButton(if (state is Install.Idle) tr("Not now") else tr("Close"), onClick = onLater, modifier = if (busy) Modifier.focusRequester(first) else Modifier) }
         }
     }
     if (d.isTv) LaunchedEffect(state is Install.Downloading) { first.requestWhenReady() }

@@ -42,6 +42,8 @@ object M3uParser {
                     val value = line.substring(eq + 1)
                     if (key == "http-user-agent") ua = value else if (key == "http-referrer") ref = value
                 }
+            } else if (line.startsWith("#EXTGRP:")) {
+                attrs?.let { if (it["group-title"].isNullOrEmpty()) it["group-title"] = line.substring(8).trim() }
             } else if (line[0] != '#') {
                 val a = attrs
                 if (a != null) {
@@ -70,7 +72,8 @@ object M3uParser {
     /** Fills [out] with the key="value" pairs of an #EXTINF line and returns the display name. */
     fun readInfo(line: String, out: MutableMap<String, String>): String {
         var i = line.indexOf(' ')
-        if (i < 0) return line.substringAfter(',', "")
+        val plain = line.indexOf(',')
+        if (i < 0 || plain in 0 until i) return line.substringAfter(',', "").trim() // "#EXTINF:-1,Name": nothing but a name
         val n = line.length
         while (i < n) {
             while (i < n && line[i] == ' ') i++

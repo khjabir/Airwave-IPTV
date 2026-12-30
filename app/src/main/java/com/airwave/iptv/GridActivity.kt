@@ -1,6 +1,12 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.data.tr
 import com.airwave.iptv.ui.leaving
+import com.airwave.iptv.ui.PinAsk
+import com.airwave.iptv.ui.dueTakes
+import com.airwave.iptv.ui.sectionOf
+import com.airwave.iptv.ui.titleOf
+import com.airwave.iptv.data.Pin
 import com.airwave.iptv.ui.arriveWith
 import com.airwave.iptv.ui.backdrop
 import androidx.compose.ui.focus.focusRequester
@@ -34,6 +40,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -75,6 +82,8 @@ class GridActivity : ComponentActivity() {
 
     /** Back always closes the list; without this the first press would only un-highlight the grid. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dueTakes(this, event)) return true
+        // Choosing a list, the PIN pad or the warning: Back always leaves.
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == KeyEvent.ACTION_UP) finish()
             return true
@@ -109,14 +118,18 @@ fun GridScreen(key: String, onBack: () -> Unit) {
             }
         }
         if (group == null || group.channels.isEmpty()) {
-            Notice("Nothing here now", "This list is empty after the latest update.", Modifier.fillMaxSize())
+            Notice(tr("Nothing here now"), tr("This list is empty after the latest update."), Modifier.fillMaxSize())
             return@Box
         }
         if (group.adult && !AdultGate.open) {
-            AdultWarning(onAccept = { AdultGate.open = true }, onBack = onBack)
+            val locked by Pin.isSet.collectAsStateWithLifecycle()
+            if (locked) PinAsk(tr("Adults only"), tr("This list opens with your PIN."), onRight = { AdultGate.open = true }, onBack = onBack)
+            else AdultWarning(onAccept = { AdultGate.open = true }, onBack = onBack)
             return@Box
         }
-        GridContent(group, remember(favouriteIds) { favouriteIds.toHashSet() }, actions, onBack)
+        // Behind a PIN the list closes again as soon as it is left.
+        if (group.adult) DisposableEffect(Unit) { onDispose { if (Pin.isSet.value) AdultGate.open = false } }
+        GridContent(group, sectionOf(group, catalog), remember(favouriteIds) { favouriteIds.toHashSet() }, actions, onBack)
     }
 }
 
@@ -133,31 +146,29 @@ fun AdultWarning(onAccept: () -> Unit, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = d.edge), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Txt("Adults only", style = Type.heading)
+        Txt(tr("Adults only"), style = Type.heading)
         Spacer(Modifier.height(10.dp))
         Txt(
-            "These channels are meant for viewers aged 18 or over and can show nudity and sex. " +
-                "Don't open the list if you are under 18, if that is not legal where you are, or if children can see this screen. " +
-                "The app asks again each time it is started, and the category can be hidden for good in Settings.",
+            tr("These channels are meant for viewers aged 18 or over and can show nudity and sex. Don't open the list if you are under 18, if that is not legal where you are, or if children can see this screen. The app asks again each time it is started. In Settings the category can be put behind a PIN, or hidden for good."),
             color = Palette.Mist, modifier = Modifier.widthIn(max = 520.dp),
         )
         Spacer(Modifier.height(22.dp))
         Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            key("back") { PillButton("Go back", onClick = onBack, modifier = Modifier.focusRequester(back)) }
-            key("open") { PillButton("I am 18 or over: show the list", onClick = onAccept) }
+            key("back") { PillButton(tr("Go back"), onClick = onBack, modifier = Modifier.focusRequester(back)) }
+            key("open") { PillButton(tr("I am 18 or over: show the list"), onClick = onAccept) }
         }
     }
     if (d.isTv) LaunchedEffect(Unit) { back.requestWhenReady() }
 }
 
 @Composable
-fun GridContent(group: ChannelGroup, favouriteSet: Set<String>, actions: Actions, onBack: () -> Unit) {
+fun GridContent(group: ChannelGroup, section: String?, favouriteSet: Set<String>, actions: Actions, onBack: () -> Unit) {
     val d = LocalDimens.current
     val first = remember { FocusRequester() }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!d.isTv) RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack, Modifier.padding(start = 10.dp))
-            ScreenTitle(listOfNotNull(group.badge, group.title, group.section).joinToString(" "), formatCount(group.channels.size))
+            if (!d.isTv) RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), onBack, Modifier.padding(start = 10.dp))
+            ScreenTitle(listOfNotNull(group.badge, titleOf(group), section).joinToString(" "), formatCount(group.channels.size))
         }
         ChannelGrid(favouriteIds = favouriteSet, actions = actions, firstFocus = first, sections = listOf(null to group.channels))
     }

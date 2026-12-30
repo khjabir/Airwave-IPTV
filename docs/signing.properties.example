@@ -1,0 +1,8 @@
+# Copy to signing/signing.properties (git ignores that folder) and fill in your own key's details.
+# Create a key once with:
+#   keytool -genkeypair -keystore signing/my.keystore -alias airwave -keyalg RSA -keysize 4096 -validity 18250
+# Keep a copy of the whole folder somewhere safe: without it no update can be made for an installed app.
+storeFile=signing/my.keystore
+storePassword=your-store-password
+keyAlias=airwave
+keyPassword=your-key-password

@@ -201,6 +201,8 @@ class ScreenTest {
         key(KeyEvent.KEYCODE_BACK)
         assertEquals("Home", focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("Guide", focusedLabel())
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals("Browse", focusedLabel())
         rule.onNodeWithText("Categories").assertIsDisplayed()
         shot("tv_browse_menu")
@@ -223,7 +225,7 @@ class ScreenTest {
     fun `tv search types with the remote`() {
         main(remote = true)
         key(KeyEvent.KEYCODE_DPAD_LEFT)
-        repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("Search", focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals("a", focusedLabel())
@@ -247,7 +249,7 @@ class ScreenTest {
         main(remote = true, favourites = favs, recents = catalog.home[3].channels.take(4).map { it.id })
         shot("tv_home_with_favourites")
         key(KeyEvent.KEYCODE_DPAD_LEFT)
-        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("Favourites", focusedLabel())
         shot("tv_favourites")
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -258,7 +260,7 @@ class ScreenTest {
     @Test @Config(qualifiers = TV)
     fun `tv channel list`() {
         val group = catalog.home.first { it.key == "home:country-movies" }
-        show(remote = true) { GridContent(group, emptySet(), actions, onBack = {}) }
+        show(remote = true) { GridContent(group, null, emptySet(), actions, onBack = {}) }
         assertEquals(group.channels[0].name, focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT)
         shot("tv_list")
@@ -312,15 +314,11 @@ class ScreenTest {
     fun `tv settings pages open, choose and step back`() {
         main(remote = true)
         key(KeyEvent.KEYCODE_DPAD_LEFT)
-        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("Settings", focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertEquals("Check for changes now", focusedLabel())
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals("Look", focusedLabel())
-        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        assertEquals("the programme guide's switch comes after the look", "Show what's on", focusedLabel())
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("Language on top", focusedLabel())
         shot("tv_settings_home")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -340,8 +338,14 @@ class ScreenTest {
         assertEquals("Back leaves the list without changing anything", "Country", focusedLabel())
         assertEquals("IN", UserStore.taste.value.country)
 
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertEquals("Categories", focusedLabel())
+        fun downTo(line: String) { var n = 0; while (focusedLabel() != line && n++ < 16) key(KeyEvent.KEYCODE_DPAD_DOWN); assertEquals(line, focusedLabel()) }
+        downTo("Open on the last channel")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(UserStore.resumes.value)
+        downTo("Hide them instead")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(UserStore.hideBroken.value)
+        downTo("Categories")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         val category = focusedLabel()!!
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -352,11 +356,6 @@ class ScreenTest {
         assertTrue("OK again shows it", UserStore.hiddenCategories.value.isEmpty())
         key(KeyEvent.KEYCODE_BACK)
         assertEquals("Categories", focusedLabel())
-
-        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertEquals("Hide them instead", focusedLabel())
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertTrue(UserStore.hideBroken.value)
         key(KeyEvent.KEYCODE_BACK)
         assertEquals("with no list open, Back goes to the menu as before", "Settings", focusedLabel())
     }
@@ -371,7 +370,7 @@ class ScreenTest {
             val favs by UserStore.favourites.collectAsState()
             MainContent(RepoState(catalog), favs, emptyList(), actions)
         }
-        key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_LEFT); repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("Favourites", focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals("Right from the menu goes to the channels", chosen[0].name, focusedLabel())
@@ -930,9 +929,8 @@ class ScreenTest {
         assertEquals("true black from the first frame", Color.Black, Palette.Night)
         shot("tv_look_black")
         key(KeyEvent.KEYCODE_DPAD_LEFT)
-        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals("Look", focusedLabel())
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("the list opens on the look in use, which is the first", "Pure black", focusedLabel())
@@ -1003,7 +1001,7 @@ class ScreenTest {
         UserStore.setMotion(false)
         main(remote = true)
         key(KeyEvent.KEYCODE_DPAD_LEFT)
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
         rule.onNodeWithText("Categories").assertIsDisplayed()
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         val landed = focusedLabel()
@@ -1011,7 +1009,7 @@ class ScreenTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         assertTrue("and moves on from there", focusedLabel() != null && focusedLabel() != landed)
         key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_DPAD_LEFT)
-        key(KeyEvent.KEYCODE_DPAD_UP)
+        key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_UP)
         assertTrue("back on Home, its rows are there at once", rule.onAllNodesWithContentDescription(firstRow[0].name).fetchSemanticsNodes().isNotEmpty())
         UserStore.reload(context)
     }

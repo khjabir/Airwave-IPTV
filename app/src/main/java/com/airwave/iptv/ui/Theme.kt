@@ -2,7 +2,9 @@ package com.airwave.iptv.ui
 
 import android.os.Build
 import android.app.Activity
+import com.airwave.iptv.data.Guide
 import com.airwave.iptv.data.UserStore
+import com.airwave.iptv.data.Words
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -12,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.State
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.setValue
@@ -261,14 +265,36 @@ private val Anek = FontFamily(
 )
 private val AnekWide = FontFamily(Font(R.font.anek_display, FontWeight.SemiBold))
 
+// The same typeface with Malayalam letters, drawn by the same hands. Its Latin letters are identical.
+private val AnekMalayalam = FontFamily(
+    Font(R.font.anek_ml_regular, FontWeight.Normal),
+    Font(R.font.anek_ml_medium, FontWeight.Medium),
+    Font(R.font.anek_ml_semibold, FontWeight.SemiBold),
+)
+private val AnekMalayalamWide = FontFamily(Font(R.font.anek_ml_display, FontWeight.SemiBold))
+
+private class Styles(plain: FontFamily, wide: FontFamily, /** Malayalam letters reach higher and lower: a little smaller, they sit in the same lines. */ by: Float) {
+    val display = TextStyle(fontFamily = wide, fontWeight = FontWeight.SemiBold, fontSize = 32.sp * by, lineHeight = 38.sp)
+    val heading = TextStyle(fontFamily = wide, fontWeight = FontWeight.SemiBold, fontSize = 24.sp * by, lineHeight = 30.sp)
+    val title = TextStyle(fontFamily = plain, fontWeight = FontWeight.SemiBold, fontSize = 18.sp * by, lineHeight = 24.sp)
+    val body = TextStyle(fontFamily = plain, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp)
+    val label = TextStyle(fontFamily = plain, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp)
+    val button = TextStyle(fontFamily = plain, fontWeight = FontWeight.SemiBold, fontSize = 15.sp * by, lineHeight = 20.sp)
+    val small = TextStyle(fontFamily = plain, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp)
+}
+private val latin = Styles(Anek, AnekWide, 1f)
+private val malayalam by lazy { Styles(AnekMalayalam, AnekMalayalamWide, 0.92f) }
+
+/** The app's text styles, in the letters of the language in use. */
 object Type {
-    val display = TextStyle(fontFamily = AnekWide, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 38.sp)
-    val heading = TextStyle(fontFamily = AnekWide, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp)
-    val title = TextStyle(fontFamily = Anek, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
-    val body = TextStyle(fontFamily = Anek, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp)
-    val label = TextStyle(fontFamily = Anek, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp)
-    val button = TextStyle(fontFamily = Anek, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
-    val small = TextStyle(fontFamily = Anek, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp)
+    private val now get() = if (Words.code == "ml") malayalam else latin
+    val display get() = now.display
+    val heading get() = now.heading
+    val title get() = now.title
+    val body get() = now.body
+    val label get() = now.label
+    val button get() = now.button
+    val small get() = now.small
 }
 
 /** Sizes that differ between a sofa and a hand. */
@@ -294,6 +320,10 @@ val LocalContentStart = staticCompositionLocalOf<Dp?> { null }
 
 @Composable
 fun contentStart(): Dp = LocalContentStart.current ?: LocalDimens.current.edge
+
+/** What is on, for the cards: channel id to programme title, and which channels a title is expected for. */
+class OnAir(val titles: State<Map<String, String>>, val expects: (String) -> Boolean)
+val LocalOnAir = staticCompositionLocalOf { OnAir(mutableStateOf(emptyMap<String, String>())) { false } }
 
 /** Channels that did not play on this device lately; their cards are drawn dimmed. */
 val LocalBroken = compositionLocalOf<Set<String>> { emptySet() }
@@ -322,5 +352,13 @@ fun AirwaveTheme(content: @Composable () -> Unit) {
     tonesFor(look).let { if (Palette.tones !== it) Palette.tones = it }
     if (Motion.full != motion) Motion.full = motion
     val ambient = remember { Ambient() }
-    CompositionLocalProvider(LocalDimens provides dimens, LocalBroken provides broken, LocalAmbient provides ambient, content = content)
+    val titles = Guide.titles.collectAsState()
+    val guide by UserStore.guide.collectAsState()
+    val onAir = remember(guide) { if (guide) OnAir(titles) { it in Guide.expected } else OnAir(mutableStateOf(emptyMap<String, String>())) { false } }
+    CompositionLocalProvider(LocalDimens provides dimens, LocalBroken provides broken, LocalAmbient provides ambient, LocalOnAir provides onAir) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            DueStrip()
+        }
+    }
 }

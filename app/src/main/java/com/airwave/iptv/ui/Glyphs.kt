@@ -39,4 +39,13 @@ object Glyphs {
     val Tune by lazy {
         glyph("Tune", "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z")
     }
+    val Bell by lazy {
+        glyph("Bell", "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z")
+    }
+    val Schedule by lazy {
+        glyph("Schedule", "M3 5h18v2.2H3zM3 9.4h7.2v4.2H3zM12.4 9.4H21v4.2h-8.6zM3 15.8h11.4V20H3zM16.6 15.8H21V20h-4.4z")
+    }
+    val Send by lazy {
+        glyph("Send", "M2.01 21L23 12 2.01 3 2 10l15 2-15 2z")
+    }
 }

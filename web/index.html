@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Airwave IPTV: live TV on Android TV, phones and the web</title>
   <meta name="description" content="A free, open-source player for the public iptv-org channel list. Malayalam and Indian channels first, then movies, music and everything else. Watch in the browser or install the Android app.">
-  <meta name="theme-color" content="#0A1C1F">
+  <meta name="theme-color" content="#000000">
   <meta property="og:title" content="Airwave IPTV">
   <meta property="og:description" content="Live TV from the open iptv-org list, on Android TV, phones and the web.">
   <meta property="og:type" content="website">
@@ -36,7 +36,7 @@
     <section class="hero">
       <div class="wrap hero-text">
         <h1>Live TV, tidied&nbsp;up.</h1>
-        <p class="lede">Airwave turns the public iptv-org list of more than 13,000 live channels into a guide you can use from the sofa. Malayalam and Indian channels come first, then movies, music and everything else.</p>
+        <p class="lede">Airwave turns the public iptv-org list of about 13,000 live channels into a guide you can use from the sofa. Malayalam and Indian channels come first, then movies, music and everything else.</p>
         <div class="actions">
           <a class="button primary" href="/tv/">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Open the TV
@@ -84,13 +84,17 @@
         <ul class="points">
           <li><b>Sharpest link first.</b> Many channels have several links. Airwave asks each one what it offers and starts with the best picture.</li>
           <li><b>Dead links are skipped.</b> If a link is down, the next one is tried without you doing anything. If none plays, the latest list is fetched on the spot and a newer link is tried by itself.</li>
-          <li><b>What's on, where a guide knows.</b> Under the channel's name: the programme on now, how far through it is, and what comes next, with the hours ahead in Options. Public programme guides cover the better-known channels, about one in ten.</li>
+          <li><b>What's on, before you press anything.</b> The programme on now stands under each channel, and a TV guide lays out the hours ahead. Pick something that comes later and Airwave reminds you when it starts. Public programme guides cover the better-known channels, about one in ten.</li>
+          <li><b>Tried before you pick.</b> On Wi-Fi, the channels you are likely to choose are tried in the background, from your own connection. The ones that don't answer are drawn faint.</li>
+          <li><b>Your own playlist too.</b> Add the link of any M3U playlist and its channels get a row of their own.</li>
+          <li><b>Set up once.</b> Copy your favourites and playlists from the phone to the TV over your Wi-Fi, with four digits instead of an account.</li>
           <li><b>Yours stays with you.</b> Favourites and recently watched live on your device. There is no account and nothing is tracked.</li>
-          <li><b>Every channel is listed.</b> Browse by category, language or country, or search by name. Adult channels sit in one category of their own, behind a warning.</li>
-          <li><b>Three looks.</b> Pure black to start with, for OLED screens and older TVs; Glass, with soft light that takes its colour from the channel you are on; or the original teal. Logos sit on dark tiles in all three: black lettering is turned light, white backgrounds are taken away.</li>
+          <li><b>Every channel is listed.</b> Browse by category, language or country, or search by name. Adult channels sit in one category of their own, behind a warning and, if you like, a PIN.</li>
+          <li><b>Three looks.</b> Pure black to start with, for OLED screens and older TVs; Glass, with soft light that takes its colour from the channel you are on; or the original teal. The menus speak English and Malayalam. Logos sit on dark tiles in all three: black lettering is turned light, white backgrounds are taken away.</li>
           <li><b>Set up for you.</b> Choose the language and country Home opens on and hide what you never watch. Channels that didn't play are drawn faint, or left out if you prefer.</li>
         </ul>
       </div>
+      <figure class="wrap wide-shot"><img loading="lazy" src="/assets/img/tv-guide.webp" width="1280" height="720" alt="The guide on a television: channels down the left, and each one's programmes for the evening beside it"><figcaption>The guide on a television. The arrows walk through the evening; OK plays, or sets a reminder.</figcaption></figure>
     </section>
 
     <section class="wrap" id="screens">
@@ -99,6 +103,7 @@
         <figure class="wide"><img loading="lazy" src="/assets/img/tv-browse.webp" width="1280" height="720" alt="Browse on a television: categories as tiles with channel counts"><figcaption>Browse by category, language or country</figcaption></figure>
         <figure><img loading="lazy" src="/assets/img/phone-home.webp" width="540" height="1169" alt="Home on a phone"><figcaption>Home on a phone</figcaption></figure>
         <figure class="wide"><img loading="lazy" src="/assets/img/tv-search.webp" width="1280" height="720" alt="Search on a television with an on-screen keyboard and matching channels"><figcaption>Search with the remote</figcaption></figure>
+        <figure><img loading="lazy" src="/assets/img/phone-guide.webp" width="540" height="1169" alt="The guide on a phone"><figcaption>The guide on a phone</figcaption></figure>
         <figure><img loading="lazy" src="/assets/img/phone-browse.webp" width="540" height="1169" alt="Browse on a phone"><figcaption>Browse on a phone</figcaption></figure>
         <figure><img loading="lazy" src="/assets/img/phone-search.webp" width="540" height="1169" alt="Search on a phone"><figcaption>Search on a phone</figcaption></figure>
       </div>
@@ -114,6 +119,7 @@
             <tr><th scope="row">Getting it</th><td>Open the page</td><td>Download and install one file</td></tr>
             <tr><th scope="row">Channels</th><td>About 8 in 10. Web pages may only play streams served over https</td><td>All of them</td></tr>
             <tr><th scope="row">Streams that turn browsers away</th><td>Play only where the browser handles live streams itself, such as Safari and Chrome on Android</td><td>Play</td></tr>
+            <tr><th scope="row">Reminders</th><td>While the page is open</td><td>With the app closed too, as a notification on a phone; on a TV while the app is open</td></tr>
             <tr><th scope="row">Television</th><td>Arrow keys and Enter, if the TV has a modern browser</td><td>Made for the remote, with its own Android TV launcher tile</td></tr>
             <tr><th scope="row">Staying current</th><td>Always the newest version</td><td>Channel list updates by itself; the app tells you when a new version is ready and installs it when you agree</td></tr>
           </tbody>

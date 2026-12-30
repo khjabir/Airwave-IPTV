@@ -7,7 +7,7 @@
 //   node scripts/check-streams.mjs [--out health.json] [--previous old-health.json] [--limit N]
 //                                  [--list index.m3u] [--streams streams.json]   (files already on disk, for a dry run)
 //
-// Run by .github/workflows/stream-check.yml; it needs no packages, only Node 20 or newer.
+// Run by stream-check.yml (in scripts/workflows, until you copy it to .github/workflows); it needs no packages, only Node 20 or newer.
 //
 // A check from one data centre is not the whole truth: a stream may refuse foreign visitors and
 // still play at home. So the script is careful about what it calls dead:

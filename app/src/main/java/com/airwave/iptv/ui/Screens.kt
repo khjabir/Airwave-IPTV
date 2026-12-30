@@ -2,7 +2,14 @@ package com.airwave.iptv.ui
 
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.Crossfade
+import com.airwave.iptv.data.Guide
+import com.airwave.iptv.data.Reminders
 import com.airwave.iptv.data.UserStore
+import com.airwave.iptv.data.Words
+import com.airwave.iptv.data.tr
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.airwave.iptv.spoken
 import com.airwave.iptv.spokenName
 import androidx.compose.ui.platform.LocalContext
@@ -165,6 +172,7 @@ fun HomeScreen(
                     key(row.key) {
                         ChannelRow(
                             row = row,
+                            section = sectionOf(row, catalog),
                             favouriteIds = favouriteIds,
                             actions = actions,
                             onHighlight = { highlighted = it },
@@ -186,9 +194,18 @@ private fun NowHighlighted(channel: Channel?, modifier: Modifier = Modifier) {
             if (shown != null) {
                 Txt(shown.name, style = Type.display, maxLines = 1)
                 Spacer(Modifier.height(4.dp))
+                val titles by Guide.titles.collectAsState()
+                val on = remember(shown, titles) { Guide.board.value?.schedules?.get(shown.id)?.let { Guide.onNow(it.list, Guide.clock()) } }
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    for (part in describe(shown)) Txt(part, color = Palette.Mist, maxLines = 1)
-                    cautionFor(shown)?.let { Txt(it, color = Palette.Kasavu, maxLines = 1) }
+                    val now = on?.now
+                    val next = on?.next
+                    if (now != null) {
+                        Txt(tr("{0}, until {1}", now.title, Reminders.timeOf(now.stop)), color = Palette.Kasavu, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                        if (next != null) Txt(tr("Then {0}", next.title), color = Palette.Mist, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    } else {
+                        for (part in describe(shown)) Txt(part, color = Palette.Mist, maxLines = 1)
+                        cautionFor(shown)?.let { Txt(it, color = Palette.Kasavu, maxLines = 1) }
+                    }
                 }
             }
         }
@@ -196,14 +213,14 @@ private fun NowHighlighted(channel: Channel?, modifier: Modifier = Modifier) {
 }
 
 fun describe(channel: Channel): List<String> = buildList {
-    if (channel.categories.isNotEmpty()) add(channel.categories.take(2).joinToString(", ") { CatalogBuilder.categoryTitle(it) })
-    if (channel.languages.isNotEmpty()) add(channel.languages.take(2).joinToString(", "))
-    if (channel.country.isNotEmpty()) add(listOfNotNull(CatalogBuilder.flag(channel.country), CatalogBuilder.countryName(channel.country)).joinToString(" "))
+    if (channel.categories.isNotEmpty()) add(channel.categories.take(2).joinToString(", ") { categoryLabel(it) })
+    if (channel.languages.isNotEmpty()) add(channel.languages.take(2).joinToString(", ") { Words.language(it) })
+    if (channel.country.isNotEmpty()) add(listOfNotNull(CatalogBuilder.flag(channel.country), Words.country(channel.country)).joinToString(" "))
 }
 
 fun cautionFor(channel: Channel): String? = when {
-    channel.geoBlocked -> "May only play in its home country"
-    channel.partTime -> "Not on air all day"
+    channel.geoBlocked -> tr("May only play in its home country")
+    channel.partTime -> tr("Not on air all day")
     else -> null
 }
 
@@ -220,6 +237,7 @@ private fun PhoneTitle(title: String, detail: String?) {
 @Composable
 private fun ChannelRow(
     row: ChannelGroup,
+    section: String?,
     favouriteIds: Set<String>,
     actions: Actions,
     onHighlight: (Channel) -> Unit,
@@ -230,10 +248,10 @@ private fun ChannelRow(
     val shown = remember(row) { row.channels.take(row.preview) }
     Column {
         Row(Modifier.padding(start = start, end = d.edge).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(row.title, style = Type.title, maxLines = 1)
-            if (row.section != null) {
+            Txt(titleOf(row), style = Type.title, maxLines = 1)
+            if (section != null) {
                 Spacer(Modifier.width(10.dp))
-                Txt(row.section, color = Palette.Dusk, maxLines = 1)
+                Txt(section, color = Palette.Dusk, maxLines = 1)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -329,15 +347,17 @@ fun ScreenTitle(title: String, detail: String?, modifier: Modifier = Modifier) {
 fun BrowseScreen(catalog: Catalog, actions: Actions) {
     val d = LocalDimens.current
     var mode by rememberSaveable { mutableIntStateOf(0) }
-    val groups = when (mode) { 0 -> catalog.categories; 1 -> catalog.languages; else -> catalog.countries }
+    val tabs = if (catalog.own.isEmpty()) listOf("Categories", "Languages", "Countries") else listOf("Categories", "Languages", "Countries", "Your playlists")
+    if (mode >= tabs.size) mode = 0
+    val groups = when (mode) { 0 -> catalog.categories; 1 -> catalog.languages; 2 -> catalog.countries; else -> catalog.own }
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Browse", null)
+        ScreenTitle(tr("Browse"), null)
         Row(
-            Modifier.padding(start = contentStart(), end = d.edge, bottom = 14.dp).focusGroup(),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = contentStart(), end = d.edge, bottom = 14.dp).focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            listOf("Categories", "Languages", "Countries").forEachIndexed { i, label ->
-                key(label) { PillButton(label, onClick = { mode = i }, selected = mode == i) }
+            tabs.forEachIndexed { i, label ->
+                key(label) { PillButton(tr(label), onClick = { mode = i }, selected = mode == i) }
             }
         }
         KeepFocusAt(lead = if (d.isTv) 120.dp else 0.dp) {
@@ -350,11 +370,11 @@ fun BrowseScreen(catalog: Catalog, actions: Actions) {
             ) {
                 if (mode == 0) {
                     item(key = Catalog.ALL) {
-                        GroupTile("All channels", catalog.channels.size, null, onClick = { actions.openGroup(Catalog.ALL) })
+                        GroupTile(tr("All channels"), catalog.channels.size, null, onClick = { actions.openGroup(Catalog.ALL) })
                     }
                 }
                 items(groups, key = { it.key }) { group ->
-                    key(group.key) { GroupTile(group.title, group.channels.size, group.badge, onClick = { actions.openGroup(group.key) }) }
+                    key(group.key) { GroupTile(titleOf(group), group.channels.size, group.badge, onClick = { actions.openGroup(group.key) }) }
                 }
             }
         }
@@ -386,11 +406,11 @@ fun FavouritesScreen(favourites: List<Channel>, recents: List<Channel>, favourit
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Favourites", null)
+        ScreenTitle(tr("Favourites"), null)
         if (favourites.isEmpty() && recents.isEmpty()) {
             Notice(
-                "No favourites yet",
-                if (d.isTv) "Hold OK on any channel to keep it here." else "Touch and hold any channel to keep it here.",
+                tr("No favourites yet"),
+                if (d.isTv) tr("Hold OK on any channel to keep it here.") else tr("Touch and hold any channel to keep it here."),
                 Modifier.fillMaxSize(),
             )
             return@Column
@@ -400,14 +420,14 @@ fun FavouritesScreen(favourites: List<Channel>, recents: List<Channel>, favourit
                 Modifier.padding(start = contentStart(), end = d.edge, bottom = 12.dp).focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                PillButton(if (arranging) "Done" else "Change the order", onClick = { arranging = !arranging; moving = null }, selected = arranging, modifier = Modifier.focusRequester(orderButton))
+                PillButton(if (arranging) tr("Done") else tr("Change the order"), onClick = { arranging = !arranging; moving = null }, selected = arranging, modifier = Modifier.focusRequester(orderButton))
                 if (arranging) {
                     val name = favourites.firstOrNull { it.id == moving }?.name
                     Txt(
                         when {
-                            name == null -> if (d.isTv) "Press OK on a channel to pick it up." else "Tap the channel to move."
-                            d.isTv -> "Moving $name: Left and Right move it, OK puts it down."
-                            else -> "Moving $name: tap where it should go."
+                            name == null -> if (d.isTv) tr("Press OK on a channel to pick it up.") else tr("Tap the channel to move.")
+                            d.isTv -> tr("Moving {0}: Left and Right move it, OK puts it down.", name)
+                            else -> tr("Moving {0}: tap where it should go.", name)
                         },
                         color = Palette.Mist, maxLines = 2,
                     )
@@ -452,7 +472,7 @@ fun FavouritesScreen(favourites: List<Channel>, recents: List<Channel>, favourit
                 actions = actions,
                 sections = buildList {
                     if (favourites.isNotEmpty()) add(null to favourites)
-                    if (recents.isNotEmpty()) add("Recently watched" to recents)
+                    if (recents.isNotEmpty()) add(tr("Recently watched") to recents)
                 },
             )
         }
@@ -469,7 +489,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
     LaunchedEffect(startWith) { if (startWith != null) put(startWith) }
 
     // Speaking a name: the device's own recogniser does the listening, where it has one.
-    val listen = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a channel name") }
+    val listen = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, tr("Say a channel name")) }
     val canSpeak = remember { listen.resolveActivity(context.packageManager) != null }
     val heard = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
@@ -482,8 +502,8 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
     val results = remember(query, catalog) { catalog.search(query) }
     val body: @Composable (Modifier) -> Unit = { modifier ->
         when {
-            query.isBlank() -> Notice("Find a channel", "Type part of its name: Asianet, Surya, Kairali, Sony.", modifier)
-            results.isEmpty() -> Notice("Nothing called \u201C$query\u201D", "Try fewer letters. Names are matched as they are spelt in the list.", modifier)
+            query.isBlank() -> Notice(tr("Find a channel"), tr("Type part of its name: Asianet, Surya, Kairali, Sony."), modifier)
+            results.isEmpty() -> Notice(tr("Nothing called \u201C{0}\u201D", query), tr("Try fewer letters. Names are matched as they are spelt in the list."), modifier)
             // key(query): every new search starts at the top instead of following an old result down the list.
             else -> key(query) { ChannelGrid(favouriteIds = favouriteIds, actions = actions, modifier = modifier, sections = listOf(null to results)) }
         }
@@ -491,21 +511,21 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
     if (d.isTv) {
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.width(286.dp).padding(start = contentStart(), top = d.top)) {
-                Txt("Search", style = Type.display)
+                Txt(tr("Search"), style = Type.display)
                 Spacer(Modifier.height(10.dp))
                 QueryLine(query)
                 Spacer(Modifier.height(14.dp))
                 RemoteKeyboard(onType = { if (typed.length < 40) typed += it }, onDelete = { typed = typed.dropLast(1) }, onClear = { typed = "" })
                 if (canSpeak) {
                     Spacer(Modifier.height(14.dp))
-                    PillButton("Say the name", onClick = speak, icon = Glyphs.Mic)
+                    PillButton(tr("Say the name"), onClick = speak, icon = Glyphs.Mic)
                 }
             }
             Box(Modifier.weight(1f).padding(top = d.top + 8.dp)) { body(Modifier.fillMaxSize()) }
         }
     } else {
         Column(Modifier.fillMaxSize()) {
-            ScreenTitle("Search", null)
+            ScreenTitle(tr("Search"), null)
             Row(
                 Modifier.padding(horizontal = d.edge).fillMaxWidth().height(48.dp).surface(CircleShape).clip(CircleShape).padding(start = 16.dp, end = if (canSpeak) 4.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -513,7 +533,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
                 Icon(Icons.Filled.Search, Palette.Mist, size = 20.dp)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Txt("Channel name", color = Palette.Dusk)
+                    if (query.isEmpty()) Txt(tr("Channel name"), color = Palette.Dusk)
                     BasicTextField(
                         state = field,
                         lineLimits = TextFieldLineLimits.SingleLine,
@@ -524,7 +544,7 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (canSpeak) RoundIconButton(Glyphs.Mic, "Say a channel name", speak, size = 40.dp)
+                if (canSpeak) RoundIconButton(Glyphs.Mic, tr("Say a channel name"), speak, size = 40.dp)
             }
             Spacer(Modifier.height(10.dp))
             body(Modifier.fillMaxSize())
@@ -533,12 +553,13 @@ fun SearchScreen(catalog: Catalog, favouriteIds: Set<String>, actions: Actions, 
 }
 
 @Composable
-private fun QueryLine(query: String) {
+internal fun QueryLine(query: String, hint: String = tr("Channel name")) {
     Row(
         Modifier.fillMaxWidth().height(44.dp).surface(RoundedCornerShape(10.dp), Palette.Deep).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (query.isEmpty()) Txt("Channel name", color = Palette.Dusk) else Txt(query, style = Type.title, maxLines = 1)
+        // Of a text too long for the line the end shows: that is where the typing happens.
+        if (query.isEmpty()) Txt(hint, color = Palette.Dusk) else Txt(if (query.length > 44) "\u2026" + query.takeLast(43) else query, style = Type.title, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
         Box(Modifier.padding(start = 2.dp).size(width = 2.dp, height = 20.dp).background(Palette.Kasavu))
     }
 }
@@ -559,9 +580,30 @@ private fun RemoteKeyboard(onType: (String) -> Unit, onDelete: () -> Unit, onCle
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            key("space") { KeyCap("space", Modifier.size(width = 82.dp, height = 38.dp)) { onType(" ") } }
-            key("delete") { KeyCap("delete", Modifier.size(width = 82.dp, height = 38.dp), onClick = onDelete) }
-            key("clear") { KeyCap("clear", Modifier.size(width = 82.dp, height = 38.dp), onClick = onClear) }
+            key("space") { KeyCap(tr("space"), Modifier.size(width = 82.dp, height = 38.dp)) { onType(" ") } }
+            key("delete") { KeyCap(tr("delete"), Modifier.size(width = 82.dp, height = 38.dp), onClick = onDelete) }
+            key("clear") { KeyCap(tr("clear"), Modifier.size(width = 82.dp, height = 38.dp), onClick = onClear) }
+        }
+    }
+}
+
+/** The same for a web address: digits and signs at hand, and the pieces every address has as whole keys. */
+@Composable
+internal fun LinkKeyboard(onType: (String) -> Unit, onDelete: () -> Unit, onClear: () -> Unit) {
+    val firstKey = remember { FocusRequester() }
+    var capitals by remember { mutableStateOf(false) }
+    Column(Modifier.focusRestorer(firstKey).focusGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (line in listOf("1234567890-_", "qwertyuiop.=", "asdfghjkl:/?", "zxcvbnm&%+@~")) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (sign in line) key(sign) {
+                val shown = (if (capitals) sign.uppercaseChar() else sign).toString()
+                KeyCap(shown, Modifier.size(36.dp).then(if (sign == '1') Modifier.focusRequester(firstKey) else Modifier)) { onType(shown) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (piece in listOf("https://", ".com", ".m3u", ".m3u8")) key(piece) { KeyCap(piece, Modifier.size(width = 72.dp, height = 36.dp)) { onType(piece) } }
+            key("caps") { KeyCap(if (capitals) "abc" else "ABC", Modifier.size(width = 56.dp, height = 36.dp)) { capitals = !capitals } }
+            key("delete") { KeyCap(tr("delete"), Modifier.size(width = 62.dp, height = 36.dp), onClick = onDelete) }
+            key("clear") { KeyCap(tr("clear"), Modifier.size(width = 56.dp, height = 36.dp), onClick = onClear) }
         }
     }
 }
@@ -569,7 +611,7 @@ private fun RemoteKeyboard(onType: (String) -> Unit, onDelete: () -> Unit, onCle
 private val KeyShape = RoundedCornerShape(8.dp)
 
 @Composable
-private fun KeyCap(label: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun KeyCap(label: String, modifier: Modifier, onClick: () -> Unit) {
     val press = remember { PressState() }
     Box(
         modifier.pressable(press, label = label, onClick = onClick)
@@ -584,11 +626,11 @@ private fun KeyCap(label: String, modifier: Modifier, onClick: () -> Unit) {
 fun formatWhen(time: Long): String {
     val minutes = (System.currentTimeMillis() - time) / 60_000
     return when {
-        minutes < 2 -> "just now"
-        minutes < 60 -> "$minutes minutes ago"
-        minutes < 120 -> "an hour ago"
-        minutes < 24 * 60 -> "${minutes / 60} hours ago"
-        else -> "on " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time))
+        minutes < 2 -> tr("just now")
+        minutes < 60 -> tr("{0} minutes ago", minutes)
+        minutes < 120 -> tr("an hour ago")
+        minutes < 24 * 60 -> tr("{0} hours ago", minutes / 60)
+        else -> tr("on {0}", DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time)))
     }
 }
 

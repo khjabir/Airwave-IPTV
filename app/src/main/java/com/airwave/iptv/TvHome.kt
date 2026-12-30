@@ -1,5 +1,6 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.data.tr
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -65,7 +66,7 @@ object TvHome {
         }
         val made = HomeRow.Builder()
             .setType(TvContractCompat.Channels.TYPE_PREVIEW)
-            .setDisplayName("Favourites")
+            .setDisplayName(tr("Favourites"))
             .setAppLinkIntentUri(Asks.openUri)
             .setInternalProviderId(ROW)
             .build()

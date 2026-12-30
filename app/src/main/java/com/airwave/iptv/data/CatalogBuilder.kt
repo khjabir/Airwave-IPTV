@@ -244,14 +244,15 @@ object CatalogBuilder {
      * Builds every list the app shows. [taste] says which language and country Home opens on and
      * what is hidden; with the defaults that is Malayalam first, then India, then the world.
      */
-    fun organize(all: List<Channel>, updatedAt: Long, taste: Taste = Taste()): Catalog {
+    fun organize(all: List<Channel>, updatedAt: Long, taste: Taste = Taste(), own: List<Pair<OwnList, List<Channel>>> = emptyList()): Catalog {
         val language = taste.language
         val country = taste.country
         fun shown(category: String) = category !in taste.hiddenCategories
         // A channel goes when every category it is filed under has been hidden.
         fun hiddenByCategory(c: Channel) = if (c.categories.isEmpty()) !shown(Taste.NO_CATEGORY) else c.categories.none(::shown)
         val kept = all.filter { it.id !in taste.hiddenChannels }
-        val adult = if (shown(Channel.ADULT)) kept.filter { it.adult }.sortedWith(byName) else emptyList()
+        val mine = own.map { (list, theirs) -> list to theirs.filter { it.id !in taste.hiddenChannels } }
+        val adult = if (shown(Channel.ADULT)) (kept.filter { it.adult } + mine.flatMap { (_, l) -> l.filter { it.adult } }).sortedWith(byName) else emptyList()
         val channels = kept.filter { !it.adult && !hiddenByCategory(it) }.sortedWith(byName)
 
         fun Channel.speaksHome() = language != null && languages.contains(language)
@@ -270,6 +271,17 @@ object CatalogBuilder {
         val home = ArrayList<ChannelGroup>()
         fun row(key: String, title: String, list: List<Channel>, section: String? = null, preview: Int = 24) {
             if (list.isNotEmpty()) home += ChannelGroup("home:$key", title, list, section = section, preview = preview)
+        }
+
+        // 0. The viewer's own playlists, in the order they were added and their channels in the playlist's order.
+        val owned = ArrayList<ChannelGroup>()
+        for ((list, theirs) in mine) {
+            val fit = theirs.filter { !it.adult }
+            if (fit.isEmpty()) continue
+            home += ChannelGroup("own:${list.id}", list.name, fit)
+            owned += ChannelGroup("own:${list.id}", list.name, fit)
+            val groups = fit.groupBy { it.categories.firstOrNull().orEmpty() }
+            if (groups.size > 1) for ((name, inside) in groups) if (name.isNotEmpty()) owned += ChannelGroup("own:${list.id}:$name", name, inside, section = list.name)
         }
 
         // 1. The home language, entertainment first.
@@ -331,7 +343,8 @@ object CatalogBuilder {
             .map { (code, list) -> ChannelGroup("country:$code", countryName(code), list.sortedWith(byFocus), badge = flag(code)) }
             .sortedWith(compareBy<ChannelGroup> { if (country != null && it.key == "country:$country") 0 else if (it.key == "country:") 2 else 1 }.thenBy { it.title })
 
-        return Catalog(channels, home, categories, languages, countries, updatedAt, adult, taste)
+        val everything = if (owned.isEmpty()) channels else (channels + mine.flatMap { (_, l) -> l.filter { !it.adult } }).sortedWith(byName)
+        return Catalog(everything, home, categories, languages, countries, updatedAt, adult, taste, owned)
     }
 
     /** Every category name in [all], in display order, for the Settings list of what to hide. */

@@ -27,6 +27,8 @@ class Channel(
     val streams: List<Stream>,
     /** The broadcaster's own live stream on YouTube, when extra_channels.json gives one. */
     val youtube: String? = null,
+    /** The id of the viewer's own playlist this came from; null for the public list. */
+    val list: String? = null,
 ) {
     val searchKey: String = name.lowercase(Locale.ROOT)
 
@@ -34,7 +36,7 @@ class Channel(
     val adult: Boolean = categories.any { it.equals(ADULT, ignoreCase = true) }
 
     /** This channel marked as adult, whatever its categories said. */
-    fun asAdult() = if (adult) this else Channel(id, name, logo, country, listOf(ADULT), languages, geoBlocked, partTime, streams, youtube)
+    fun asAdult() = if (adult) this else Channel(id, name, logo, country, listOf(ADULT), languages, geoBlocked, partTime, streams, youtube, list)
 
     /** This channel with an extra_channels.json entry laid over it. The entry's links go first. */
     fun amended(extra: ExtraChannel) = Channel(
@@ -48,6 +50,7 @@ class Channel(
         partTime = partTime,
         streams = (extra.streams + streams).distinctBy { it.url },
         youtube = extra.youtube ?: youtube,
+        list = list,
     )
 
     override fun equals(other: Any?) = other is Channel && other.id == id
@@ -104,10 +107,12 @@ class Catalog(
     /** Adult channels. Kept apart: they are in no row, no search and no other list. */
     val adult: List<Channel> = emptyList(),
     val taste: Taste = Taste(),
+    /** The viewer's own playlists: each one whole, then its groups. */
+    val own: List<ChannelGroup> = emptyList(),
 ) {
     private val byId: Map<String, Channel> = (channels + adult).associateBy { it.id }
     private val groups: Map<String, ChannelGroup> =
-        (home + categories + languages + countries).associateBy { it.key }
+        (own + home + categories + languages + countries).associateBy { it.key }
 
     fun channel(id: String): Channel? = byId[id]
 

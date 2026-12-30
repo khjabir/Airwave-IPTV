@@ -5,7 +5,14 @@ import * as C from "./catalog.js";
 import { Player } from "./player.js";
 import * as Logo from "./logo.js";
 import { REPO_URL, HEALTH_URL, GUIDE_URL } from "/assets/config.js";
-import { Guide, loadFile, clockTime } from "./guide.js";
+import { Guide, loadFile, clockTime, onNow } from "./guide.js";
+import { GuideView } from "./guideview.js";
+import { Checker, candidates, answers, unmetered } from "./checker.js";
+import { Reminders } from "./remind.js";
+import { Pin, LENGTH as PIN_LENGTH } from "./pin.js";
+import { linkOf, nameFrom, idOf, parseOwn } from "./own.js";
+import { writeSetup, readSetup, setupLink, setupFromLink } from "./setup.js";
+import { tr, useWords, tongue, TONGUES, languageName, countryName, dressPage } from "./words.js";
 
 // The same three files the Android app reads. They are rebuilt by iptv-org, so the app follows them.
 const SOURCES = {
@@ -22,7 +29,9 @@ const KEY_TASTE = "airwave.taste", KEY_FAILED = "airwave.failed", KEY_HIDE = "ai
 const KEY_HEALTH = "airwave.health";
 const KEY_LOOK = "airwave.look", KEY_MOTION = "airwave.motion"; // read in index.html too, before the first paint
 const KEY_LOGOS = "airwave.logos";
-const KEY_GUIDE = "airwave.guide";
+const KEY_GUIDE = "airwave.guide", KEY_WORDS = "airwave.words", KEY_LISTS = "airwave.lists", KEY_RESUME = "airwave.resume";
+const KEY_EARLY = "airwave.checksEarly", KEY_DEAD = "airwave.dead";
+const DEAD_FOR_MS = 24 * 60 * 60_000; // a channel only the background check found dead gets another chance sooner
 const LOOKS = { // in the order Settings lists them; the first is the one a new visitor gets
   black: ["Pure black", "True black and flat. Easiest on an OLED screen, and the least work for an older TV."],
   glass: ["Glass", "Soft light behind see-through panels. The light takes its colour from the channel you are on."],
@@ -35,7 +44,7 @@ const HEALTH_FOR_MS = 3 * 24 * 60 * 60_000; // a nightly check older than this s
 const nativeHls = document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
 const MAX_RECENTS = 30;
 const GRID_PAGE = 150;
-const TABS = ["home", "browse", "favourites", "search", "settings"];
+const TABS = ["home", "guide", "browse", "favourites", "search", "settings"];
 const HTTPS_ONLY = location.protocol === "https:";
 
 const $ = (id) => document.getElementById(id);
@@ -50,7 +59,9 @@ const state = {
   taste: { ...C.DEFAULT_TASTE }, failed: {}, hideBroken: false,
   health: { dead: new Set(), refused: new Set(), at: null }, // from the nightly check, when there is one
   adultOpen: false, settingsPage: null, arranging: false, moving: null,
-  look: FIRST_LOOK, motion: true, guide: true,
+  look: FIRST_LOOK, motion: true, guide: true, words: "", resume: false, early: true,
+  lists: [], own: new Map(), // the viewer's playlists, and what became of each: id -> { channels, at, problem }
+  dead: {}, titles: new Map(), listShown: null, setup: null, due: null,
 };
 let favSet = new Set();
 let installEvent = null;
@@ -92,25 +103,54 @@ const store = {
 };
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
-const count = (n) => `${n.toLocaleString("en")} ${n === 1 ? "channel" : "channels"}`;
+const count = (n) => (n === 1 ? tr("1 channel") : tr("{0} channels", n.toLocaleString("en")));
 
 function formatWhen(time) {
   const minutes = Math.floor((Date.now() - time) / 60_000);
-  if (minutes < 2) return "just now";
-  if (minutes < 60) return `${minutes} minutes ago`;
-  if (minutes < 120) return "an hour ago";
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} hours ago`;
-  return new Date(time).toLocaleDateString("en", { day: "numeric", month: "long" });
+  if (minutes < 2) return tr("just now");
+  if (minutes < 60) return tr("{0} minutes ago", minutes);
+  if (minutes < 120) return tr("an hour ago");
+  if (minutes < 24 * 60) return tr("{0} hours ago", Math.floor(minutes / 60));
+  return tr("on {0}", new Date(time).toLocaleDateString(tongue(), { day: "numeric", month: "long" }));
 }
 
 function describe(c) {
   const out = [];
-  if (c.categories.length) out.push(c.categories.slice(0, 2).map(C.categoryTitle).join(", "));
-  if (c.languages.length) out.push(c.languages.slice(0, 2).join(", "));
-  if (c.country) out.push([C.flag(c.country), C.countryName(c.country)].filter(Boolean).join(" "));
+  if (c.categories.length) out.push(c.categories.slice(0, 2).map(categoryLabel).join(", "));
+  if (c.languages.length) out.push(c.languages.slice(0, 2).map(languageName).join(", "));
+  if (c.country) out.push([C.flag(c.country), countryName(c.country)].filter(Boolean).join(" "));
   return out;
 }
-const caution = (c) => (c.geo ? "May only play in its home country" : c.part ? "Not on air all day" : null);
+/** Writes what is on under every card, touching only the ones whose programme changed. */
+function paintTitles() {
+  const now = state.guide ? guide.titles() : new Map();
+  if (now.size === state.titles.size && [...now].every(([id, t]) => state.titles.get(id) === t)) return;
+  state.titles = now;
+  for (const el of document.querySelectorAll(".card")) if (el.channel) {
+    const t = now.get(el.channel.id), line = el.querySelector(".on");
+    if (t && line) { if (line.textContent !== t) line.textContent = t; } else if (t) el.append(h("span", { class: "on", text: t })); else if (line) line.remove();
+  }
+  const active = document.activeElement;
+  if (state.catalog && current === screens.home) renderSpot(active && active.channel && screens.home.contains(active) ? active.channel : null);
+}
+const caution = (c) => (c.geo ? tr("May only play in its home country") : c.part ? tr("Not on air all day") : null);
+
+// Lists are built with English titles, which also serve as their keys. These are the titles as shown.
+const categoryLabel = (c) => tr(c === C.NO_CATEGORY ? C.UNCATEGORISED : c === C.ADULT ? C.ADULT_TITLE : C.categoryTitle(c));
+const countryLabel = (code) => [C.flag(code), countryName(code)].filter(Boolean).join(" ");
+function titleOf(g) {
+  const k = g.key;
+  if (k.startsWith("country:")) return countryName(k.slice(8));
+  if (k.startsWith("own:")) return g.title; // named by the viewer or by the playlist
+  if (k.startsWith("lang:") || k.startsWith("home:lang:") || k === "home:lang") return languageName(g.title);
+  if (k === "home:lang-news") return tr("{0} news", languageName(g.title.replace(/ news$/, "")));
+  if (k === "home:lang-devotional") return tr("{0} devotional", languageName(g.title.replace(/ devotional$/, "")));
+  return tr(g.title);
+}
+function sectionOf(g) {
+  if (!g.section || g.key.startsWith("own:")) return g.section;
+  return g.section === C.SECTION_WORLD ? tr(g.section) : tr("from {0}", countryName(state.catalog.taste.country));
+}
 
 let toastTimer = 0;
 function toast(text) {
@@ -165,6 +205,7 @@ async function build(texts) {
 async function refresh() {
   if (state.refreshing) return "busy";
   state.refreshing = true; renderSettings();
+  loadOwn(true);
   let result = "same";
   try {
     const cache = await listCache();
@@ -193,8 +234,8 @@ async function refresh() {
   } catch (e) {
     result = "failed";
     state.error = state.catalog
-      ? "Couldn't reach the channel list just now. Showing the copy saved on this device."
-      : "Couldn't fetch the channel list. Check the connection and try again.";
+      ? tr("Couldn't reach the channel list just now. Showing the copy saved on this device.")
+      : tr("Couldn't fetch the channel list. Check the connection and try again.");
     if (!state.catalog) bootError();
   } finally {
     state.refreshing = false;
@@ -216,8 +257,8 @@ function endSplash() {
 
 function bootError() {
   endSplash();
-  const again = h("button", { class: "pill", data: { focus: "", act: "refresh" }, type: "button" }, icon(ICON.refresh), "Try again");
-  $("boot").replaceChildren(h("h2", { class: "heading", text: "No channel list yet" }), h("p", { text: state.error }), again);
+  const again = h("button", { class: "pill", data: { focus: "", act: "refresh" }, type: "button" }, icon(ICON.refresh), tr("Try again"));
+  $("boot").replaceChildren(h("h2", { class: "heading", text: tr("No channel list yet") }), h("p", { text: state.error }), again);
   if (state.keys) focus(again);
 }
 
@@ -242,6 +283,12 @@ function loadUser() {
   state.look = Object.hasOwn(LOOKS, look) ? look : FIRST_LOOK;
   state.motion = store.get(KEY_MOTION, true) !== false;
   state.guide = store.get(KEY_GUIDE, true) !== false;
+  state.words = store.get(KEY_WORDS, "") || "";
+  state.resume = store.get(KEY_RESUME, false) === true;
+  state.early = store.get(KEY_EARLY, true) !== false;
+  state.lists = (Array.isArray(store.get(KEY_LISTS, [])) ? store.get(KEY_LISTS, []) : []).filter((l) => l && typeof l.id === "string" && linkOf(l.url));
+  state.dead = {};
+  for (const [id, at] of Object.entries(store.get(KEY_DEAD, {}) || {})) if (typeof at === "number" && at > Date.now() - DEAD_FOR_MS) state.dead[id] = at;
   dress();
 }
 
@@ -303,7 +350,7 @@ const channelsOf = (ids) => ids.map((id) => state.catalog.channel(id)).filter(Bo
  * Won't play here, as far as is known: no link a browser may use, failed on this device in the
  * last three days, or the nightly check found it dead (or closed to browsers without a player of their own).
  */
-const isBroken = (c) => c.web === false || state.failed[c.id] !== undefined || state.health.dead.has(c.id) || (!nativeHls && state.health.refused.has(c.id));
+const isBroken = (c) => c.web === false || state.failed[c.id] !== undefined || state.dead[c.id] !== undefined || state.health.dead.has(c.id) || (!nativeHls && state.health.refused.has(c.id));
 
 /** What the lists are built around. Channels that won't play are only left out when asked, and never a favourite. */
 /** Takes in a nightly check's result, unless it is too old to mean anything. */
@@ -329,7 +376,7 @@ async function loadHealth() {
 
 function effectiveTaste() {
   if (!state.hideBroken) return state.taste;
-  const gone = state.all.filter((c) => isBroken(c) && !favSet.has(c.id)).map((c) => c.id);
+  const gone = everyChannel().filter((c) => isBroken(c) && !favSet.has(c.id)).map((c) => c.id);
   return { ...state.taste, hiddenChannels: [...state.taste.hiddenChannels, ...gone] };
 }
 
@@ -351,27 +398,27 @@ function markFailed(c) {
 }
 
 function markWorking(c) {
-  if (state.failed[c.id] === undefined) return;
-  delete state.failed[c.id];
-  store.set(KEY_FAILED, state.failed);
+  if (state.failed[c.id] === undefined && state.dead[c.id] === undefined) return;
+  delete state.failed[c.id]; delete state.dead[c.id];
+  store.set(KEY_FAILED, state.failed); store.set(KEY_DEAD, state.dead);
   paintFaint(c.id);
   if (state.hideBroken) reorganize(); else keepingFocus(renderSettings);
 }
 
 function hideChannel(c) {
-  toast(`${c.name} is hidden. Settings can bring it back.`);
+  toast(tr("{0} is hidden. Settings can bring it back.", c.name));
   setTaste({ hiddenChannels: [...new Set([...state.taste.hiddenChannels, c.id])] });
 }
 
 function toggleFavourite(c) {
-  if (c.adult) { toast("Adult channels are kept out of Favourites"); return false; }
+  if (c.adult) { toast(tr("Adult channels are kept out of Favourites")); return false; }
   const at = state.favourites.indexOf(c.id);
   const added = at < 0;
   if (added) state.favourites.unshift(c.id); else state.favourites.splice(at, 1);
   favSet = new Set(state.favourites);
   store.set(KEY_FAV, state.favourites);
   for (const el of document.querySelectorAll(".card")) if (el.channel && el.channel.id === c.id) { el.classList.toggle("fav", added); el.classList.toggle("just", added); }
-  toast(added ? "Added to Favourites" : "Removed from Favourites");
+  toast(added ? tr("Added to Favourites") : tr("Removed from Favourites"));
   if (state.hideBroken && isBroken(c)) reorganize(); // a favourite is never hidden, so the lists change
   else keepingFocus(() => { renderUserRows(); renderFavourites(); if (state.listKey === "fav") renderList(true); });
   return added;
@@ -416,7 +463,7 @@ function clearRecents() {
   state.recents = [];
   store.set(KEY_RECENT, state.recents);
   keepingFocus(() => { renderUserRows(); renderFavourites(); renderSettings(); });
-  toast("Watch again is empty");
+  toast(tr("Watch again is empty"));
 }
 
 // ------------------------------------------------------------------ pieces
@@ -621,6 +668,8 @@ function plate(c, later = false) {
 function card(c, later = false) {
   const el = h("button", { class: ["card", favSet.has(c.id) && "fav", isBroken(c) && "faint"].filter(Boolean).join(" "), type: "button", title: c.name, data: { focus: "", id: c.id } },
     plate(c, later), h("span", { class: "name", text: c.name }));
+  const on = state.titles.get(c.id);
+  if (on) el.append(h("span", { class: "on", text: on }));
   el.channel = c;
   return el;
 }
@@ -658,7 +707,7 @@ function wake(track) {
 
 function moreCard(group) {
   return h("button", { class: "card more", type: "button", data: { focus: "", go: `#/list/${encodeURIComponent(group.key)}` } },
-    h("span", { class: "plate" }, "See all", h("small", { text: count(group.channels.length) })), h("span", { class: "name", text: group.title }));
+    h("span", { class: "plate" }, tr("See all"), h("small", { text: count(group.channels.length) })), h("span", { class: "name", text: titleOf(group) }));
 }
 
 /** One horizontal row. Cards are added by fill(), so a long Home can appear before all of it is built. */
@@ -669,9 +718,9 @@ function row(group) {
   const more = list.length > shown.length;
   const el = h("section", { class: "row", data: { key: group.key } },
     h("div", { class: "row-head" },
-      h("h2", { class: "title", text: group.title }),
-      group.section && h("span", { class: "dim", text: group.section }),
-      more ? h("a", { class: "faint", href: `#/list/${encodeURIComponent(group.key)}`, text: `See all ${list.length.toLocaleString("en")}` })
+      h("h2", { class: "title", text: titleOf(group) }),
+      group.section && h("span", { class: "dim", text: sectionOf(group) }),
+      more ? h("a", { class: "faint", href: `#/list/${encodeURIComponent(group.key)}`, text: tr("See all {0}", list.length.toLocaleString("en")) })
         : h("span", { class: "faint", text: String(list.length) })),
     track);
   el.fill = () => {
@@ -742,13 +791,17 @@ function renderHome() {
 /** The line at the top of Home: the channel under the highlight, or what the app is showing. */
 function renderSpot(c = null) {
   if (!state.catalog) return;
-  const brand = h("a", { class: "spot-brand", href: "/", "aria-label": "About Airwave IPTV" }, h("img", { src: "/assets/icons/mark.png", alt: "" }));
+  const brand = h("a", { class: "spot-brand", href: "/", "aria-label": tr("About Airwave IPTV") }, h("img", { src: "/assets/icons/mark.png", alt: "" }));
   const meta = h("div", { class: "meta one-line" });
   if (c) {
-    for (const part of describe(c)) meta.append(h("span", { class: "dim", text: part }));
-    if (caution(c)) meta.append(h("span", { class: "caution", text: caution(c) }));
+    const known = state.guide && guide.board && guide.board.get(c.id), on = known && onNow(known.list, Date.now());
+    if (on && on.now) {
+      meta.append(h("span", { class: "gold", text: tr("{0}, until {1}", on.now[2], clockTime(on.now[1])) }));
+      if (on.next) meta.append(h("span", { class: "dim", text: tr("Then {0}", on.next[2]) }));
+    } else for (const part of describe(c)) meta.append(h("span", { class: "dim", text: part }));
+    if (!(on && on.now) && caution(c)) meta.append(h("span", { class: "caution", text: caution(c) }));
   } else {
-    meta.append(h("span", { class: "dim", text: `${count(state.catalog.channels.length)}, list checked ${formatWhen(state.catalog.updatedAt)}` }));
+    meta.append(h("span", { class: "dim", text: tr("{0}, list checked {1}", count(state.catalog.channels.length), formatWhen(state.catalog.updatedAt)) }));
   }
   spot.replaceChildren(h("div", { class: "spot-line" }, brand, h("h1", { class: "display one-line", text: c ? c.name : "Airwave IPTV" })), meta);
 }
@@ -765,44 +818,47 @@ function renderUserRows() {
 }
 
 function renderBrowse() {
-  const groups = { categories: state.catalog.categories, languages: state.catalog.languages, countries: state.catalog.countries }[state.browse];
-  const pills = h("div", { class: "pills", data: { group: "" } }, ["categories", "languages", "countries"].map((name) =>
-    h("button", { class: name === state.browse ? "pill selected" : "pill", type: "button", data: { focus: "", act: "browse", browse: name }, text: name[0].toUpperCase() + name.slice(1) })));
+  const kinds = { categories: state.catalog.categories, languages: state.catalog.languages, countries: state.catalog.countries, own: state.catalog.own };
+  const names = { categories: "Categories", languages: "Languages", countries: "Countries", own: "Your playlists" };
+  if (!state.catalog.own.length && state.browse === "own") state.browse = "categories";
+  const groups = kinds[state.browse];
+  const pills = h("div", { class: "pills", data: { group: "" } }, Object.keys(names).filter((n) => n !== "own" || state.catalog.own.length).map((name) =>
+    h("button", { class: name === state.browse ? "pill selected" : "pill", type: "button", data: { focus: "", act: "browse", browse: name }, text: tr(names[name]) })));
   const tile = (g) => h("button", { class: "tile", type: "button", data: { focus: "", go: `#/list/${encodeURIComponent(g.key)}` } },
     g.badge && h("span", { class: "flag", text: g.badge }),
-    h("span", null, h("b", { text: g.title }), h("small", { text: count(g.channels.length) })));
+    h("span", null, h("b", { text: titleOf(g) }), h("small", { text: count(g.channels.length) })));
   const all = state.browse === "categories" ? [tile(state.catalog.group("all"))] : [];
-  screens.browse.replaceChildren(screenHead("Browse"), pills, h("div", { class: "tiles" }, ...all, ...groups.map(tile)));
+  screens.browse.replaceChildren(screenHead(tr("Browse")), pills, h("div", { class: "tiles" }, ...all, ...groups.map(tile)));
 }
 
 function renderFavourites() {
   if (!state.catalog) return;
   const favourites = channelsOf(state.favourites), recents = channelsOf(state.recents);
   if (favourites.length < 2) { state.arranging = false; state.moving = null; }
-  const parts = [screenHead("Favourites", favourites.length ? count(favourites.length) : null)];
+  const parts = [screenHead(tr("Favourites"), favourites.length ? count(favourites.length) : null)];
   if (favourites.length > 1) {
     const moving = state.moving && state.catalog.channel(state.moving);
     const hint = !state.arranging ? null
-      : !moving ? (state.keys ? "Press Enter on a channel to pick it up." : "Choose the channel to move.")
-        : state.keys ? `Moving ${moving.name}: Left and Right move it, Enter puts it down.` : `Moving ${moving.name}: choose where it should go.`;
+      : !moving ? (state.keys ? tr("Press Enter on a channel to pick it up.") : tr("Choose the channel to move."))
+        : state.keys ? tr("Moving {0}: Left and Right move it, Enter puts it down.", moving.name) : tr("Moving {0}: choose where it should go.", moving.name);
     parts.push(h("div", { class: "pills", data: { group: "" } },
-      h("button", { class: state.arranging ? "pill selected" : "pill", type: "button", data: { focus: "", act: "arrange" }, text: state.arranging ? "Done" : "Change the order" }),
+      h("button", { class: state.arranging ? "pill selected" : "pill", type: "button", data: { focus: "", act: "arrange" }, text: state.arranging ? tr("Done") : tr("Change the order") }),
       hint && h("span", { class: "dim hint", text: hint })));
   }
   if (favourites.length) {
     const g = grid(favourites, "fav");
     if (state.arranging) for (const el of g.querySelectorAll(".card")) el.classList.toggle("now", el.dataset.id === state.moving);
     parts.push(g);
-  } else parts.push(notice("Nothing kept yet", wide.matches
-    ? "Hold Enter or OK on any channel to keep it here. With a mouse, right-click it."
-    : "Touch and hold any channel to keep it here."));
-  if (recents.length && !state.arranging) parts.push(h("header", { class: "screen-head" }, h("h2", { class: "heading", text: "Watch again" })), grid(recents, "recent"));
+  } else parts.push(notice(tr("No favourites yet"), wide.matches
+    ? tr("Hold Enter or OK on any channel to keep it here. With a mouse, right-click it.")
+    : tr("Touch and hold any channel to keep it here.")));
+  if (recents.length && !state.arranging) parts.push(h("header", { class: "screen-head" }, h("h2", { class: "heading", text: tr("Watch again") })), grid(recents, "recent"));
   screens.favourites.replaceChildren(...parts);
 }
 
 let searchInput = null, searchResults = null, searchTimer = 0;
 function renderSearch() {
-  searchInput = h("input", { type: "search", placeholder: "Channel name", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", "aria-label": "Search channels", data: { focus: "" } });
+  searchInput = h("input", { type: "search", placeholder: tr("Channel name"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", "aria-label": tr("Search channels"), data: { focus: "" } });
   searchInput.value = state.query;
   searchInput.addEventListener("input", () => {
     state.query = searchInput.value;
@@ -810,20 +866,17 @@ function renderSearch() {
     searchTimer = setTimeout(renderResults, 120);
   });
   searchResults = h("div");
-  screens.search.replaceChildren(screenHead("Search"), h("label", { class: "search-box" }, icon(ICON.search), searchInput), searchResults);
+  screens.search.replaceChildren(screenHead(tr("Search")), h("label", { class: "search-box" }, icon(ICON.search), searchInput), searchResults);
   renderResults();
 }
 
 function renderResults() {
   const q = state.query.trim();
-  if (!q) return searchResults.replaceChildren(h("p", { class: "prose dim", text: `Type any part of a channel's name. There are ${count(state.catalog.channels.length)} to look through.` }));
+  if (!q) return searchResults.replaceChildren(h("p", { class: "prose dim", text: tr("Type any part of a channel's name. There are {0} to look through.", count(state.catalog.channels.length)) }));
   const found = C.search(state.catalog, q);
-  if (!found.length) return searchResults.replaceChildren(notice("No channel by that name", `Nothing in the list matches "${q}". Try fewer letters.`));
-  searchResults.replaceChildren(h("p", { class: "prose dim", text: found.length >= 300 ? "Showing the first 300 matches" : count(found.length) }), grid(found, "search"));
+  if (!found.length) return searchResults.replaceChildren(notice(tr("Nothing called \u201C{0}\u201D", q), tr("Try fewer letters. Names are matched as they are spelt in the list.")));
+  searchResults.replaceChildren(h("p", { class: "prose dim", text: found.length >= 300 ? tr("Showing the first 300 matches") : count(found.length) }), grid(found, "search"));
 }
-
-const categoryLabel = (c) => (c === C.NO_CATEGORY ? C.UNCATEGORISED : c === C.ADULT ? C.ADULT_TITLE : C.categoryTitle(c));
-const countryLabel = (code) => [C.flag(code), C.countryName(code)].filter(Boolean).join(" ");
 
 /** One line of Settings or of a list of choices. */
 function setting(key, title, value, pick, on = false) {
@@ -838,7 +891,11 @@ function focusSetting(key) {
   focus(el || firstIn(screens.settings));
 }
 function openSettingsPage(page) { state.settingsPage = page; renderSettings(); screens.settings.scrollTop = 0; focusSetting(screens.settings.querySelector(".setting.on")?.dataset.key || ""); }
-function closeSettingsPage() { const from = state.settingsPage; state.settingsPage = null; renderSettings(); focusSetting(from); }
+function closeSettingsPage() {
+  const from = state.settingsPage;
+  state.settingsPage = null; renderSettings();
+  focusSetting(from === "newpin" || from === "droppin" ? (pin.isSet ? "droppin" : "newpin") : from);
+}
 
 function setLook(look) {
   state.look = look; store.set(KEY_LOOK, look);
@@ -847,124 +904,471 @@ function setLook(look) {
 }
 
 const SETTINGS_PAGES = {
-  look: "Look",
-  language: "Language on top of Home", country: "Country on Home", categories: "Categories", hidden: "Hidden channels",
+  look: "Look", words: "Menu language", language: "Language on top of Home", country: "Country on Home",
+  addlist: "Add a playlist", onelist: "Your playlists", copy: "Copy your setup", reminders: "Reminders",
+  categories: "Categories", hidden: "Hidden channels", newpin: "Choose a PIN", droppin: "Remove the PIN", showadult: "Adult (18+)",
 };
+
+function settingsHead(title) {
+  const back = h("button", { class: "round", type: "button", "aria-label": tr("Back to Settings"), data: { focus: "", act: "back" } }, icon(ICON.back));
+  return h("header", { class: "screen-head list-head" }, back, h("div", null, h("h1", { class: "display one-line", text: title })));
+}
+
+/** How one of the viewer's playlists stands. */
+function listState(id) {
+  const r = state.own.get(id);
+  if (!r) return tr("Reading it");
+  if (r.problem) return r.channels.length ? tr("{0} from before. {1}", count(r.channels.length), tr(r.problem)) : tr(r.problem);
+  return tr("{0}, read {1}", count(r.channels.length), formatWhen(r.at));
+}
 
 function renderSettingsPage(page) {
   const c = state.catalog, taste = state.taste;
   const choose = (change) => () => { state.settingsPage = null; setTaste(change); focusSetting(page); };
+  const done = () => closeSettingsPage();
+  if (page === "newpin") return pinChoose(screens.settings, async (digits) => { await pin.set(digits); done(); }, done);
+  if (page === "droppin") return pinPad(screens.settings, { title: tr("Remove the PIN"), about: tr("Type the PIN to remove it."), right: () => { pin.remove(); done(); }, back: done });
+  if (page === "showadult") {
+    const toCategories = () => { state.settingsPage = "categories"; renderSettings(); focusSetting(`cat:${C.ADULT}`); };
+    return pinPad(screens.settings, { title: tr("Adults only"), about: tr("Type the PIN to show this category again."), back: toCategories,
+      right: () => { state.settingsPage = "categories"; setTaste({ hiddenCategories: taste.hiddenCategories.filter((x) => x !== C.ADULT) }); focusSetting(`cat:${C.ADULT}`); } });
+  }
+  if (page === "addlist") return addListPage();
+  if (page === "copy") return copyPage();
   let rows = [], empty = null;
   if (page === "language") {
-    rows = [setting("none", "None", "Home starts with the country's rows", choose({ language: null }), taste.language === null),
-      ...c.languages.map((g) => setting(g.title, g.title, count(g.channels.length), choose({ language: g.title }), taste.language === g.title))];
+    rows = [setting("none", tr("None"), tr("Home starts with the country's rows"), choose({ language: null }), taste.language === null),
+      ...c.languages.map((g) => setting(g.title, titleOf(g), count(g.channels.length), choose({ language: g.title }), taste.language === g.title))];
   } else if (page === "country") {
-    rows = [setting("none", "None", "Home goes straight to the world's categories", choose({ country: null }), taste.country === null),
+    rows = [setting("none", tr("None"), tr("Home goes straight to the world's categories"), choose({ country: null }), taste.country === null),
       ...c.countries.filter((g) => g.key !== "country:").map((g) => { const code = g.key.slice(8); return setting(code, countryLabel(code), count(g.channels.length), choose({ country: code }), taste.country === code); })];
   } else if (page === "categories") {
     rows = [...C.categoriesIn(state.all), C.NO_CATEGORY, C.ADULT].map((cat) => {
       const hidden = taste.hiddenCategories.includes(cat);
-      return setting(`cat:${cat}`, categoryLabel(cat), hidden ? "Hidden" : null, () => {
+      return setting(`cat:${cat}`, categoryLabel(cat), hidden ? tr("Hidden") : null, () => {
+        if (hidden && cat === C.ADULT && pin.isSet) return openSettingsPage("showadult"); // with a PIN set, bringing it back asks for it
         setTaste({ hiddenCategories: hidden ? taste.hiddenCategories.filter((x) => x !== cat) : [...taste.hiddenCategories, cat] });
         focusSetting(`cat:${cat}`);
       }, !hidden);
     });
   } else if (page === "look") {
     // Stays on the page: each look is tried on as it is chosen.
-    rows = Object.entries(LOOKS).map(([key, [title, about]]) => setting(key, title, about, () => { setLook(key); renderSettings(); focusSetting(key); }, state.look === key));
+    rows = Object.entries(LOOKS).map(([key, [title, about]]) => setting(key, tr(title), tr(about), () => { setLook(key); renderSettings(); focusSetting(key); }, state.look === key));
+  } else if (page === "words") {
+    rows = [["", tr("Same as this device")], ...TONGUES].map(([code, name]) => setting(`w:${code}`, name, null, () => setWords(code), state.words === code));
   } else if (page === "hidden") {
-    const names = new Map(state.all.map((x) => [x.id, x.name]));
-    rows = taste.hiddenChannels.map((id) => [id, names.get(id) || id]).sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, name]) => setting(id, name, "Choose to show it again", () => { setTaste({ hiddenChannels: taste.hiddenChannels.filter((x) => x !== id) }); focusSetting(""); }));
-    empty = "Nothing is hidden. To hide a channel, open Options while watching it.";
+    const names = new Map(everyChannel().map((x) => [x.id, x.name]));
+    rows = taste.hiddenChannels.map((id) => [id, names.get(id) || id.split(":").pop()]).sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([id, name]) => setting(id, name, tr("Press to show it again"), () => { setTaste({ hiddenChannels: taste.hiddenChannels.filter((x) => x !== id) }); focusSetting(""); }));
+    empty = tr("Nothing is hidden. To hide a channel, open Options while watching it.");
+  } else if (page === "reminders") {
+    rows = reminders.all.map((r) => setting(`r:${r.start}:${r.id}`, r.title, `${tr("{0} on {1}", dayAndTime(r.start), r.channel)}. ${tr("Press to remove it")}`, () => { reminders.toggle(r); renderSettings(); focusSetting(""); }));
+    empty = tr("No reminders set. In the guide, pick a programme that comes later.");
+  } else if (page === "onelist") {
+    const list = state.lists.find((l) => l.id === state.listShown);
+    if (list) rows = [
+      setting("open", tr("Show its channels"), null, () => { state.settingsPage = null; renderSettings(); go(`#/list/${encodeURIComponent(`own:${list.id}`)}`); }),
+      setting("again", tr("Read it again now"), listState(list.id), () => loadOwn(true)),
+      setting("remove", tr("Remove this playlist"), list.url.slice(0, 80), () => { removeList(list.id); done(); }),
+    ];
+    return screens.settings.replaceChildren(settingsHead(list ? list.name : tr("Your playlists")), h("div", { class: "settings-list" }, ...rows));
   }
-  const back = h("button", { class: "round", type: "button", "aria-label": "Back to Settings", data: { act: "back" } }, icon(ICON.back));
-  const head = h("header", { class: "screen-head list-head" }, back, h("div", null, h("h1", { class: "display one-line", text: SETTINGS_PAGES[page] })));
-  screens.settings.replaceChildren(head, rows.length ? h("div", { class: "settings-list" }, ...rows) : h("p", { class: "prose dim", text: empty }));
+  screens.settings.replaceChildren(settingsHead(tr(SETTINGS_PAGES[page])), rows.length ? h("div", { class: "settings-list" }, ...rows) : h("p", { class: "prose dim", text: empty }));
 }
 
 function renderSettings() {
-  if (!state.catalog) return;
+  if (!state.catalog || (state.settingsPage && screens.settings.contains(document.activeElement) && isTyping(document.activeElement))) return; // (not under someone's typing)
   if (state.settingsPage) return renderSettingsPage(state.settingsPage);
   const el = screens.settings, c = state.catalog, taste = state.taste;
   const active = el.contains(document.activeElement) ? document.activeElement : null;
   const hadFocus = active ? active.dataset.act || active.dataset.key : null;
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const p = (text, cls) => h("p", { class: cls, text });
-  const install = standalone ? [p("Airwave is installed on this device.")]
-    : installEvent ? [p("Put Airwave on your home screen or app list. It opens full screen, without the browser around it."),
-        h("div", { class: "line" }, h("button", { class: "pill", type: "button", data: { focus: "", act: "install" }, text: "Install Airwave" }))]
-    : [p("In Chrome or Edge, open the browser menu and choose Install or Add to Home screen. On an iPhone or iPad, tap Share, then Add to Home Screen.")];
-  const notHere = state.all.filter((x) => x.web === false).length, failedHere = Object.keys(state.failed).length;
-  const nightly = state.health.at ? ` A nightly check (last run ${formatWhen(state.health.at)}) adds the ones it found offline.` : "";
-  const hiddenCats = taste.hiddenCategories;
+  const head = (text) => h("h2", { text });
+  const install = standalone ? [p(tr("Airwave is installed on this device."))]
+    : installEvent ? [p(tr("Put Airwave on your home screen or app list. It opens full screen, without the browser around it.")),
+        h("div", { class: "line" }, h("button", { class: "pill", type: "button", data: { focus: "", act: "install" }, text: tr("Install Airwave") }))]
+    : [p(tr("In Chrome or Edge, open the browser menu and choose Install or Add to Home screen. On an iPhone or iPad, tap Share, then Add to Home Screen."))];
+  const every = everyChannel(), notHere = every.filter((x) => x.web === false).length, marked = new Set([...Object.keys(state.failed), ...Object.keys(state.dead)]).size;
+  const hiddenCats = taste.hiddenCategories, check = checker.state;
+  const next = reminders.all[0];
   const prose = h("div", { class: "prose" },
-    h("h2", { text: "Channel list" }),
-    p("Channels and their links come from the public iptv-org list. Airwave checks it every few hours while it is open, so anything added, repaired or removed there changes here too."),
-    p(`${count(c.channels.length)}, last checked ${formatWhen(c.updatedAt)}`, "plain"),
-    state.error && p(state.error, "bad"),
-    h("div", { class: "line" },
-      h("button", { class: "pill", type: "button", data: { focus: "", act: "refresh" } }, icon(ICON.refresh), state.refreshing ? "Checking" : "Check for changes now"),
-      state.refreshing && h("span", { class: "spinner small" })),
-
-    h("h2", { text: "Look" }),
-    p("How Airwave is dressed and how it moves, on this device."),
-    setting("look", "Look", LOOKS[state.look][0], () => openSettingsPage("look")),
-    setting("motion", "Animations", reducedMotion.matches ? "Fewer, as this device asks" : state.motion ? "On" : "Fewer. Screens and the highlight change at once.", () => {
+    head(tr("Look")),
+    p(tr("How the app is dressed and how it moves, on this device.")),
+    setting("look", tr("Look"), tr(LOOKS[state.look][0]), () => openSettingsPage("look")),
+    setting("motion", tr("Animations"), reducedMotion.matches ? tr("Fewer, as this device asks") : state.motion ? tr("On") : tr("Fewer. Screens and the highlight change at once."), () => {
       state.motion = !state.motion; store.set(KEY_MOTION, state.motion); dress(); renderSettings(); focusSetting("motion");
     }, state.motion && !reducedMotion.matches),
+    setting("words", tr("Menu language"), state.words ? TONGUES.find(([code]) => code === tongue())[1] : tr("Same as this device"), () => openSettingsPage("words")),
 
-    h("h2", { text: "Programme guide" }),
-    p("While a channel plays, its name comes with what is on now and next, and Options has the hours ahead. The listings come from public guides kept by volunteers " +
-      "(Broadcast Atlas, and TechieSneh's guide for India), so they cover the better-known channels only, and a channel no guide knows shows nothing."),
-    setting("guide", "Show what's on", state.guide ? "On" : "Off", () => {
-      state.guide = !state.guide; store.set(KEY_GUIDE, state.guide); renderSettings(); focusSetting("guide");
-    }, state.guide),
+    head(tr("Your Home")),
+    p(tr("Home opens on one language, then one country, then the rest of the world.")),
+    setting("language", tr("Language on top"), taste.language ? languageName(taste.language) : tr("None"), () => openSettingsPage("language")),
+    setting("country", tr("Country"), taste.country ? countryLabel(taste.country) : tr("None"), () => openSettingsPage("country")),
+    setting("resume", tr("Open on the last channel"), state.resume ? tr("On. The app starts playing what you watched last.") : tr("Off. The app opens on Home."), () => {
+      state.resume = !state.resume; store.set(KEY_RESUME, state.resume); renderSettings(); focusSetting("resume");
+    }, state.resume),
 
-    h("h2", { text: "Your Home" }),
-    p("Home opens on one language, then one country, then the rest of the world."),
-    setting("language", "Language on top", taste.language || "None", () => openSettingsPage("language")),
-    setting("country", "Country", taste.country ? countryLabel(taste.country) : "None", () => openSettingsPage("country")),
+    head(tr("Your playlists")),
+    p(tr("Have a playlist of your own? Add its link and its channels join the app, in their own row and in Search.")),
+    ...state.lists.map((l) => setting(l.id === state.listShown ? "onelist" : `l:${l.id}`, l.name, listState(l.id), () => { state.listShown = l.id; openSettingsPage("onelist"); })),
+    setting("addlist", tr("Add a playlist"), tr("A link to an M3U file"), () => openSettingsPage("addlist")),
 
-    h("h2", { text: "Hidden" }),
-    p("Hide whole categories here. To hide one channel, open Options while watching it."),
-    setting("categories", "Categories", hiddenCats.length ? `${hiddenCats.length} hidden: ${hiddenCats.map(categoryLabel).sort().join(", ")}` : "All shown", () => openSettingsPage("categories")),
-    setting("hidden", "Hidden channels", taste.hiddenChannels.length ? count(taste.hiddenChannels.length) : "None", () => openSettingsPage("hidden")),
+    head(tr("Copy your setup")),
+    p(tr("Favourites, playlists, hidden channels and your look, from one device to another.")),
+    setting("copy", tr("Copy to or from another device"), tr("With a link, or as text for the TV's page"), () => openSettingsPage("copy")),
 
-    h("h2", { text: "Channels that don't play here" }),
-    p(`A channel is drawn faint when it can't play in a browser, or when it failed to start on this device in the last three days.${nightly}` +
-      (notHere ? ` ${count(notHere)} of ${state.all.length.toLocaleString("en")} use plain http or DASH, which web pages may not play; the Android app plays them.` : "")),
-    setting("hide-broken", "Hide them instead", state.hideBroken ? "On. Favourites stay, faint." : "Off", () => {
+    head(tr("Programme guide")),
+    p(tr("What is on now stands under each channel, and the Guide page has the hours ahead. The listings come from public guides kept by volunteers (Broadcast Atlas, and TechieSneh's guide for India), so they cover the better-known channels only.")),
+    setting("guide", tr("Show what's on"), state.guide ? tr("On") : tr("Off"), () => { setGuide(!state.guide); renderSettings(); focusSetting("guide"); }, state.guide),
+    setting("reminders", tr("Reminders"), next ? tr("{0} set. Next: {1}", reminders.all.length, next.title) : tr("None"), () => openSettingsPage("reminders")),
+
+    head(tr("Channels that don't play")),
+    p([tr("On Wi-Fi, the channels you are likely to pick are tried in the background, and any that don't answer here are drawn faint. So is one that fails while you watch, for three days or until it plays again."),
+      state.health.at ? tr("A nightly check (last run {0}) adds the ones it found offline.", formatWhen(state.health.at)) : "",
+      notHere ? tr("{0} use plain http or DASH, which web pages may not play; the Android app plays them.", count(notHere)) : ""].filter(Boolean).join(" ")),
+    setting("early", tr("Try channels in the background"), state.early ? tr("On") : tr("Off"), () => {
+      state.early = !state.early; store.set(KEY_EARLY, state.early);
+      if (!state.early) { checker.rest(); const ids = Object.keys(state.dead); state.dead = {}; store.set(KEY_DEAD, state.dead); ids.forEach(paintFaint); if (state.hideBroken) reorganize(); } else checkSoon();
+      renderSettings(); focusSetting("early");
+    }, state.early),
+    setting("check", tr("Try them now"), !check ? tr("Your favourites and the first channels of each Home row") : check.offline ? tr("The internet connection doesn't answer. Try again later.")
+      : check.running ? tr("{0} of {1} tried", check.done, check.of) : tr("{0} tried, {1} don't answer", check.of, check.dead), () => { if (!check || !check.running || !check.byHand) checkNow(true); }),
+    setting("hide-broken", tr("Hide them instead"), state.hideBroken ? tr("On. Favourites stay, faint.") : tr("Off"), () => {
       state.hideBroken = !state.hideBroken; store.set(KEY_HIDE, state.hideBroken); reorganize(); focusSetting("hide-broken");
     }, state.hideBroken),
-    failedHere > 0 && setting("forget", "Forget the ones that failed here", `${count(failedHere)} marked now`, () => {
-      const ids = Object.keys(state.failed); state.failed = {}; store.set(KEY_FAILED, state.failed);
+    marked > 0 && setting("forget", tr("Forget them"), tr("{0} marked now", count(marked)), () => {
+      const ids = [...Object.keys(state.failed), ...Object.keys(state.dead)];
+      state.failed = {}; state.dead = {}; store.set(KEY_FAILED, state.failed); store.set(KEY_DEAD, state.dead);
       ids.forEach(paintFaint); // the player's own strip of channels too
       if (state.hideBroken) reorganize(); else renderSettings();
       focusSetting("hide-broken");
     }),
-    h("div", { class: "line" }, h("a", { class: "pill", href: "/#download", data: { focus: "" } }, icon(ICON.download), "Get the Android app")),
+    h("div", { class: "line" }, h("a", { class: "pill", href: "/#download", data: { focus: "" } }, icon(ICON.download), tr("Get the Android app"))),
 
-    state.recents.length > 0 && h("h2", { text: "Watch again" }),
-    state.recents.length > 0 && setting("clear-recents", "Clear the list", `${count(channelsOf(state.recents).length)} watched lately`, clearRecents),
+    head(tr("Hidden")),
+    p(tr("Hide whole categories here. To hide one channel, open Options while watching it.")),
+    setting("categories", tr("Categories"), hiddenCats.length ? tr("{0} hidden: {1}", hiddenCats.length, hiddenCats.map(categoryLabel).sort().join(", ")) : tr("All shown"), () => openSettingsPage("categories")),
+    setting("hidden", tr("Hidden channels"), taste.hiddenChannels.length ? count(taste.hiddenChannels.length) : tr("None"), () => openSettingsPage("hidden")),
+    setting(pin.isSet ? "droppin" : "newpin", tr("PIN for the adult category"), pin.isSet ? tr("On. Press to remove it.") : tr("Off. Press to choose four digits."), () => openSettingsPage(pin.isSet ? "droppin" : "newpin"), pin.isSet),
 
-    h("h2", { text: "Install" }),
+    state.recents.length > 0 && head(tr("Watch again")),
+    state.recents.length > 0 && setting("clear-recents", tr("Clear the list"), tr("{0} watched lately", count(channelsOf(state.recents).length)), clearRecents),
+
+    head(tr("Channel list")),
+    p(tr("Channels and their links come from the public iptv-org list. The app checks it every few hours while it is open, so anything added, repaired or removed there changes here too.")),
+    p(tr("{0}, last checked {1}", count(c.channels.length), formatWhen(c.updatedAt)), "plain"),
+    state.error && p(state.error, "bad"),
+    h("div", { class: "line" },
+      h("button", { class: "pill", type: "button", data: { focus: "", act: "refresh" } }, icon(ICON.refresh), state.refreshing ? tr("Checking") : tr("Check for changes now")),
+      state.refreshing && h("span", { class: "spinner small" })),
+
+    head(tr("Install")),
     ...install,
 
-    h("h2", { text: "Good to know" }),
-    p("Hold Enter or OK on a channel to add it to Favourites; with a mouse, right-click it; on a touch screen, touch and hold. While watching, Up and Down change channel and Enter opens the channel list. Press ? for every key. Streams are run by the broadcasters, so some will be offline or limited to their own country at times."),
+    head(tr("Good to know")),
+    p(tr("Hold Enter or OK on a channel to add it to Favourites; with a mouse, right-click it; on a touch screen, touch and hold. While watching, Up and Down change channel and Enter opens the channel list. Press ? for every key. Streams are run by the broadcasters, so some will be offline or limited to their own country at times.")),
+    h("div", { class: "line" }, h("button", { class: "pill", type: "button", data: { focus: "", act: "help" }, text: tr("Every key") })),
 
-    h("div", { class: "line" }, h("button", { class: "pill", type: "button", data: { focus: "", act: "help" }, text: "Every key" })),
-
-    h("h2", { text: "About" }),
-    h("p", null, "Airwave IPTV is open source under the MIT licence. It hosts no video: every stream comes straight from its broadcaster. ",
-      h("a", { href: "/", text: "About the project" }), " · ", h("a", { href: REPO_URL, target: "_blank", rel: "noopener", text: "Source on GitHub" })),
+    head(tr("About")),
+    h("p", null, tr("Airwave IPTV is open source under the MIT licence. It hosts no video: every stream comes straight from its broadcaster."), " ",
+      h("a", { href: "/", text: tr("About the project") }), " · ", h("a", { href: REPO_URL, target: "_blank", rel: "noopener", text: tr("Source on GitHub") })),
   );
-  el.replaceChildren(screenHead("Settings"), prose);
+  el.replaceChildren(screenHead(tr("Settings")), prose);
   if (hadFocus && state.keys) {
     const again = [...el.querySelectorAll("[data-focus]")].find((x) => (x.dataset.act || x.dataset.key) === hadFocus);
     if (again) focus(again);
   }
+}
+
+// -------------------------------------------------------------------- PIN
+
+const pin = new Pin(store);
+let padEl = null; // the pad on show, for the number keys
+
+/** Four dots and a pad of numbers, in place of whatever `root` showed. */
+function pinPad(root, { title, about, right, back, check = (d) => pin.check(d), wrong = () => tr("That is not the PIN."), waits = true, bad = false }) {
+  let typed = "", busy = false;
+  const text = h("p", { class: bad ? "bad" : null, text: about }), dots = h("div", { class: "pin-dots", "aria-hidden": "true" }, ...Array.from({ length: PIN_LENGTH }, () => h("i")));
+  const paint = () => [...dots.children].forEach((d, i) => d.classList.toggle("on", i < typed.length));
+  const say = (t, bad) => { text.textContent = t; text.classList.toggle("bad", bad); };
+  const waiting = () => {
+    const s = waits ? pin.secondsToWait() : 0;
+    if (s > 0 && box.isConnected) { say(tr("Too many wrong tries. Try again in {0} seconds.", s), true); setTimeout(waiting, 1000); } else if (s === 0 && text.dataset.wait) { delete text.dataset.wait; say(about, false); }
+    if (s > 0) text.dataset.wait = "1";
+    return s > 0;
+  };
+  const type = async (key) => {
+    if (busy || (waits && pin.secondsToWait() > 0)) return;
+    if (key === "Backspace") { typed = typed.slice(0, -1); return paint(); }
+    typed += key; paint();
+    if (typed.length < PIN_LENGTH) return;
+    const whole = typed; busy = true;
+    const ok = await check(whole);
+    busy = false; typed = ""; paint();
+    if (ok) return right(whole);
+    say(wrong(), true); waiting();
+  };
+  const key = (label, pick) => { const b = h("button", { class: "key", type: "button", data: { focus: "" }, text: label }); b.addEventListener("click", pick); return b; };
+  const pad = h("div", { class: "pin-pad" }, ..."123456789".split("").map((d) => key(d, () => type(d))), key(tr("Back"), back), key("0", () => type("0")), key(tr("Delete"), () => type("Backspace")));
+  const box = h("div", { class: "notice pin" }, h("h2", { class: "heading", text: title }), text, dots, pad);
+  box.type = type;
+  root.replaceChildren(box);
+  padEl = box;
+  if (waits) waiting();
+  if (state.keys) focus(pad.children[4]);
+  return box;
+}
+
+/** Choosing a PIN: typed twice, so a slip of the finger does not lock anyone out. */
+function pinChoose(root, chosen, back) {
+  const about = tr("Four digits, asked for before the adult category opens. If you forget it, only clearing the site's data in the browser removes it, and your favourites with it.");
+  const ask = (first, note) => pinPad(root, {
+    title: first === null ? tr("Choose a PIN") : tr("The same PIN once more"), about: note || about, bad: Boolean(note), back, waits: false,
+    check: async (d) => first === null || d === first,
+    right: (d) => (first === null ? ask(d) : chosen(d)),
+    wrong: () => { setTimeout(() => ask(null, tr("Those were not the same. Start again."))); return ""; },
+  });
+  ask(null);
+}
+
+// ---------------------------------------------------------- own playlists
+
+const OWN = "airwave-own";
+let every = null; // the public list and the viewer's own channels, as one list
+const everyChannel = () => (every ||= [...state.all, ...state.lists.flatMap((l) => state.own.get(l.id)?.channels || [])]);
+const ownPairs = () => { every = null; return state.lists.map((l) => [l, state.own.get(l.id)?.channels || []]); };
+const readOwn = (list, text) => C.forBrowser(parseOwn(list, text), HTTPS_ONLY);
+
+/** What was saved of the playlists last time, before anything is drawn. */
+async function loadOwnSaved() {
+  if (!state.lists.length) return;
+  try {
+    const cache = await caches.open(OWN);
+    for (const l of state.lists) {
+      const hit = await cache.match(`/own/${l.id}`);
+      if (hit) state.own.set(l.id, { channels: readOwn(l, await hit.text()), at: Number(hit.headers.get("x-at")) || 0, problem: null });
+    }
+  } catch { /* no storage here: they are fetched */ }
+}
+
+let ownBusy = null;
+function loadOwn(force) {
+  if (!state.lists.length) return Promise.resolve();
+  return ownBusy ||= (async () => {
+    let changed = false;
+    for (const l of [...state.lists]) {
+      const had = state.own.get(l.id);
+      if (had && !had.problem && !force && Date.now() - had.at < STALE_MS) continue;
+      let problem = null, text = null;
+      if (HTTPS_ONLY && /^http:/i.test(l.url)) problem = "This link starts with http://, and a web page on https may not read it. The Android app can.";
+      else try { text = await download(l.url); } catch { problem = "This link couldn't be read here. The site that keeps it may not let web pages read it; the Android app can."; }
+      const channels = text === null ? [] : readOwn(l, text);
+      if (text !== null && !channels.length) problem = "This link gave no channels. It should lead to an M3U playlist.";
+      if (!state.lists.some((x) => x.id === l.id)) continue; // removed meanwhile
+      if (problem) state.own.set(l.id, { channels: had ? had.channels : [], at: had ? had.at : 0, problem });
+      else {
+        state.own.set(l.id, { channels, at: Date.now(), problem: null });
+        try { await (await caches.open(OWN)).put(`/own/${l.id}`, new Response(text, { headers: { "x-at": String(Date.now()) } })); } catch { /* this visit only */ }
+        changed = true;
+      }
+    }
+    if (changed) { reorganize(); if (state.guide) fillGuide(false); } else renderSettings();
+  })().finally(() => { ownBusy = null; });
+}
+
+function keepLists(lists) { state.lists = lists; store.set(KEY_LISTS, lists); every = null; }
+function removeList(id) {
+  keepLists(state.lists.filter((l) => l.id !== id)); state.own.delete(id);
+  caches.open(OWN).then((c) => c.delete(`/own/${id}`)).catch(() => {});
+  reorganize();
+}
+async function addList(typed, name) {
+  const url = linkOf(typed);
+  if (!url) return false;
+  const list = { id: await idOf(url), name: String(name || "").replace(/\s+/g, " ").trim().slice(0, 60) || nameFrom(url), url };
+  keepLists(state.lists.some((l) => l.id === list.id) ? state.lists.map((l) => (l.id === list.id ? list : l)) : [...state.lists, list]);
+  loadOwn(false);
+  return true;
+}
+
+function addListPage() {
+  const field = (label, more) => h("input", { class: "field", placeholder: label, "aria-label": label, autocomplete: "off", autocapitalize: "off", spellcheck: "false", data: { focus: "" }, ...more });
+  const link = field(tr("Playlist link"), { type: "url", inputmode: "url", maxlength: "1000" }), name = field(tr("Name (you choose)"), { type: "text", maxlength: "60" });
+  const note = h("p", { class: "bad", role: "alert" });
+  const form = h("form", { class: "prose form", novalidate: true },
+    h("p", { text: tr("A playlist is a link to an M3U file, as TV providers and sites that collect channels give out. Its channels get their own row on Home, and it is read again every few hours.") }),
+    link, name, note, h("div", { class: "line" }, h("button", { class: "pill selected", type: "submit", data: { focus: "" }, text: tr("Add") })),
+    h("p", { class: "dim", text: tr("Not every playlist can be used in a browser: the site that keeps it has to allow web pages to read it, and links that start with http:// can't be played on an https page. The Android app has neither limit.") }));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (await addList(link.value, name.value)) { document.activeElement?.blur?.(); closeSettingsPage(); } else { note.textContent = tr("That is not a link. It should start with http:// or https://."); link.focus(); }
+  });
+  screens.settings.replaceChildren(settingsHead(tr("Add a playlist")), form);
+}
+
+// ---------------------------------------------------------- copying a setup
+
+const setupText = () => writeSetup({ favourites: state.favourites, lists: state.lists, taste: state.taste, look: state.look, words: state.words });
+async function toClipboard(text, said) {
+  try { await navigator.clipboard.writeText(text); toast(said); } catch { window.prompt(tr("Copy this:"), text); }
+}
+
+function copyPage() {
+  const button = (text, pick, cls = "pill") => { const b = h("button", { class: cls, type: "button", data: { focus: "" }, text }); b.addEventListener("click", pick); return b; };
+  const paste = h("textarea", { class: "field", rows: "3", placeholder: tr("Paste a setup or its link here"), "aria-label": tr("Paste a setup or its link here"), spellcheck: "false", data: { focus: "" } });
+  const note = h("p", { class: "bad", role: "alert" });
+  screens.settings.replaceChildren(settingsHead(tr("Copy your setup")), h("div", { class: "prose form" },
+    h("h2", { text: tr("To another browser") }),
+    h("p", { text: tr("Open this link there, for example by sending it to yourself. It holds your favourites and playlists, so share it only with people who may have them.") }),
+    h("div", { class: "line" }, button(tr("Copy the link"), () => toClipboard(setupLink(setupText(), location.origin), tr("Link copied")), "pill selected"),
+      navigator.share && button(tr("Send it"), () => navigator.share({ title: "Airwave IPTV", url: setupLink(setupText(), location.origin) }).catch(() => {}))),
+    h("h2", { text: tr("To the Android app or a TV") }),
+    h("p", { text: tr("On the TV open Settings, Copy from another device. Open the address it shows on this device, and paste the text there.") }),
+    h("div", { class: "line" }, button(tr("Copy the text"), () => toClipboard(setupText(), tr("Text copied")))),
+    h("h2", { text: tr("From another device") }),
+    paste, note, h("div", { class: "line" }, button(tr("Take it over"), async () => {
+      const typed = paste.value.trim(), at = typed.indexOf("#/setup/");
+      const setup = await readSetup(at >= 0 ? setupFromLink(typed.slice(at + 8)) : typed);
+      if (!setup) { note.textContent = tr("That is not a setup. Copy it again on the other device."); return; }
+      paste.blur(); await takeSetup(setup); closeSettingsPage();
+    }))));
+}
+
+/** Nothing already here is lost: favourites and playlists are added to. */
+async function takeSetup(s) {
+  state.favourites = [...new Set([...s.favourites, ...state.favourites])];
+  favSet = new Set(state.favourites); store.set(KEY_FAV, state.favourites);
+  const known = new Set(state.lists.map((l) => l.id));
+  keepLists([...state.lists, ...s.lists.filter((l) => !known.has(l.id))]);
+  state.taste = { ...state.taste, ...(s.home || {}), hiddenChannels: [...new Set([...state.taste.hiddenChannels, ...s.hiddenChannels])], hiddenCategories: [...new Set([...state.taste.hiddenCategories, ...s.hiddenCategories])] };
+  store.set(KEY_TASTE, state.taste);
+  if (s.look) setLook(s.look);
+  if (s.words !== null) { state.words = s.words; store.set(KEY_WORDS, s.words); await speak(); }
+  reorganize(); loadOwn(false);
+  toast(tr("Received: {0} favourites and {1} playlists.", s.favourites.length, s.lists.length));
+}
+
+/** A link with a setup in it was opened. It may come from anyone, so it is only taken over when the viewer says so. */
+async function offerSetup(part) {
+  const s = await readSetup(setupFromLink(part));
+  state.setup = s || {};
+  const button = (text, pick, cls = "pill") => { const b = h("button", { class: cls, type: "button", data: { focus: "" }, text }); b.addEventListener("click", pick); return b; };
+  screens.list.replaceChildren(s ? h("div", { class: "notice" },
+    h("h2", { class: "heading", text: tr("Take over this setup?") }),
+    h("p", { text: tr("It has {0} favourites and {1} playlists, and sets the look, the menu language and what Home opens on. What you already have here is kept.", s.favourites.length, s.lists.length) }),
+    s.lists.length > 0 && h("p", { class: "dim", text: s.lists.map((l) => l.url.split("://")[1].split("/")[0].split("@").pop()).join(", ") }),
+    h("div", { class: "line", data: { group: "" } }, button(tr("Not now"), leaveSetup), button(tr("Take it over"), async () => { await takeSetup(s); leaveSetup(); })))
+    : notice(tr("That is not a setup. Copy it again on the other device."), "", button(tr("Go back"), leaveSetup)));
+  state.listKey = null;
+  show("list");
+}
+function leaveSetup() { state.setup = null; go("#/", { replace: true }); if (state.keys) focusDefault(); }
+
+// ------------------------------------------------------------------ words
+
+async function speak() {
+  await useWords(state.words);
+  root.lang = tongue();
+  dressPage(rail, playerEl);
+  if (searchInput) renderSearch();
+}
+async function setWords(code) {
+  state.words = code; store.set(KEY_WORDS, code);
+  await speak();
+  keepingFocus(renderAll);
+  focusSetting(`w:${code}`);
+}
+
+// ------------------------------------------------- the guide, for every channel
+
+function setGuide(on) {
+  state.guide = on; store.set(KEY_GUIDE, on);
+  if (on) fillGuide(true); else { guide.board = null; paintTitles(); renderGuidePage(); }
+}
+const fillGuide = (mayDownload) => guide.fill(mayDownload, () => { paintTitles(); if (current === screens.guide) renderGuidePage(); });
+
+const guideView = new GuideView({
+  h, plate, glide, categoryLabel, time: clockTime, clock: Date.now, keys: () => state.keys,
+  play: (queue, index) => play(queue, index),
+  remind: (channel, p) => remind(channel, p),
+  isSet: (id, start) => reminders.isSet(id, start),
+});
+function renderGuidePage() {
+  if (!state.catalog || current !== screens.guide) return; // drawn when it is looked at
+  guideView.render(screens.guide, { catalog: state.catalog, board: guide.board, favourites: state.favourites, busy: Boolean(guide.filling), off: !state.guide, head: screenHead(tr("Guide")) });
+}
+
+let round = 0;
+/** Once a minute while the page is looked at: what is on moves along, and the guides are asked again when they are old. */
+function minute() {
+  if (document.hidden || !state.catalog) return;
+  if (state.guide) { if (round % 10 === 0) fillGuide(unmetered()); else { paintTitles(); if (current === screens.guide) guideView.tick(); } }
+  if (round === 0) checkSoon();
+  round++;
+}
+
+// ------------------------------------------------------------- reminders
+
+const dayAndTime = (ms) => `${new Date(ms).toDateString() === new Date().toDateString() ? tr("Today") : new Date(ms).toLocaleDateString(tongue(), { weekday: "short" })}, ${clockTime(ms)}`;
+let dueEl = null, dueTimer = 0;
+const reminders = new Reminders({ store, ring: showDue });
+
+function remind(channel, p) {
+  const on = reminders.toggle({ id: channel.id, channel: channel.name, title: p[2], start: p[0], stop: p[1] });
+  toast(on ? tr("You'll be reminded at {0}, while Airwave is open", clockTime(p[0])) : tr("Reminder removed"));
+  if (on && "Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  return on;
+}
+
+/** Its moment has come: a strip across the top, and a notification when the page is behind others. */
+function showDue(r) {
+  dismissDue();
+  state.due = r;
+  const button = (text, pick, cls = "pill") => { const b = h("button", { class: cls, type: "button", text }); b.addEventListener("click", (e) => { e.stopPropagation(); pick(); }); return b; };
+  const line = tr("{0} on {1}", clockTime(r.start), r.channel);
+  dueEl = h("div", { class: "due", role: "alert" }, h("div", null, h("b", { class: "one-line", text: r.title }), h("small", { class: "one-line", text: line })),
+    state.keys ? h("span", { class: "gold", text: tr("Enter to watch, Back to stay here") }) : h("div", { class: "line" }, button(tr("Watch"), watchDue, "pill selected"), button(tr("Close"), dismissDue)));
+  document.body.append(dueEl);
+  dueTimer = setTimeout(dismissDue, 60_000);
+  if (document.hidden && "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) {
+    navigator.serviceWorker.ready.then((sw) => sw.showNotification(r.title, { body: line, icon: "/assets/icons/icon-192.png", tag: `${r.start} ${r.id}`, data: { url: `/tv/#/watch/${encodeURIComponent(r.id)}` } })).catch(() => {});
+  }
+}
+function dismissDue() { clearTimeout(dueTimer); state.due = null; if (dueEl) { dueEl.remove(); dueEl = null; } }
+function watchDue() { const r = state.due; dismissDue(); if (r) go(`#/watch/${encodeURIComponent(r.id)}`); }
+
+// ------------------------------------------------- trying channels early
+
+const checker = new Checker({
+  store, ask: (c) => answers(c, nativeHls),
+  online: () => fetch(SOURCES.extras, { method: "HEAD", cache: "no-store" }).then((r) => r.status < 500, () => false),
+  note: (dead, alive) => {
+    const now = Date.now(), touched = new Set([...dead, ...alive.filter((id) => state.dead[id] !== undefined)]);
+    for (const id of alive) delete state.dead[id];
+    for (const id of dead) state.dead[id] = now;
+    if (!touched.size) return;
+    store.set(KEY_DEAD, state.dead);
+    touched.forEach(paintFaint);
+    if (state.hideBroken) reorganize();
+  },
+  progress: () => { if (current === screens.settings && !state.settingsPage) renderSettings(); },
+});
+const checkNow = (byHand) => checker.check(candidates(state.catalog, state.favourites, state.recents), byHand);
+/** Quietly, once the app has settled: not on mobile data, and not while something plays. */
+function checkSoon() {
+  setTimeout(() => { if (state.early && state.catalog && !player.isOpen && !document.hidden && !checker.busy && unmetered()) checkNow(false); }, 6_000);
+}
+
+/** "Open on the last channel": on a fresh visit to the app's front page only. Returns whether it did. */
+function resumeLast() {
+  if (!state.resume || !/^(#\/?)?$/.test(location.hash) || !state.recents.length) return false;
+  try { if (sessionStorage.getItem("airwave.resumed")) return false; sessionStorage.setItem("airwave.resumed", "1"); } catch { return false; }
+  const list = channelsOf(state.recents), first = state.catalog.channel(state.recents[0]);
+  if (!first || first.adult) return false;
+  show("home"); routed = location.hash;
+  play(favSet.has(first.id) ? channelsOf(state.favourites) : list, favSet.has(first.id) ? channelsOf(state.favourites).indexOf(first) : list.indexOf(first));
+  return true;
 }
 
 function groupFor(key) {
@@ -976,27 +1380,28 @@ function groupFor(key) {
 function renderList(keepScroll = false) {
   const group = state.listKey && groupFor(state.listKey);
   const el = screens.list, top = el.scrollTop;
-  if (!group) return el.replaceChildren(notice("That list isn't here any more", "The channel list changed since this page was opened.",
-    h("button", { class: "pill", type: "button", data: { focus: "", go: "#/browse" }, text: "Browse channels" })));
+  if (!group) return el.replaceChildren(notice(tr("That list isn't here any more"), tr("The channel list changed since this page was opened."),
+    h("button", { class: "pill", type: "button", data: { focus: "", go: "#/browse" }, text: tr("Browse channels") })));
   if (group.adult && !state.adultOpen) { // ask first; the highlight starts on the way out
     el._last = null;
+    if (pin.isSet) return pinPad(el, { title: tr("Adults only"), about: tr("This list opens with your PIN."), right: () => { state.adultOpen = true; renderList(); if (state.keys) focusDefault(); }, back: goBack });
     return el.replaceChildren(h("div", { class: "notice" },
-      h("h2", { class: "heading", text: "Adults only" }),
-      h("p", { text: "These channels are meant for viewers aged 18 or over and can show nudity and sex. Don't open the list if you are under 18, if that is not legal where you are, or if children can see this screen. Airwave asks again each time it is opened, and the category can be hidden for good in Settings." }),
+      h("h2", { class: "heading", text: tr("Adults only") }),
+      h("p", { text: tr("These channels are meant for viewers aged 18 or over and can show nudity and sex. Don't open the list if you are under 18, if that is not legal where you are, or if children can see this screen. The app asks again each time it is started. In Settings the category can be put behind a PIN, or hidden for good.") }),
       h("div", { class: "line", data: { group: "" } },
-        h("button", { class: "pill", type: "button", data: { focus: "", act: "leave" }, text: "Go back" }),
-        h("button", { class: "pill", type: "button", data: { focus: "", act: "adult-open" }, text: "I am 18 or over: show the list" }))));
+        h("button", { class: "pill", type: "button", data: { focus: "", act: "leave" }, text: tr("Go back") }),
+        h("button", { class: "pill", type: "button", data: { focus: "", act: "adult-open" }, text: tr("I am 18 or over: show the list") }))));
   }
-  const back = h("button", { class: "round", type: "button", "aria-label": "Back", data: { focus: "", act: "back" } }, icon(ICON.back));
+  const back = h("button", { class: "round", type: "button", "aria-label": tr("Back"), data: { focus: "", act: "back" } }, icon(ICON.back));
   const head = h("header", { class: "screen-head list-head" }, back,
-    h("div", null, h("h1", { class: "display one-line", text: [group.badge, group.title].filter(Boolean).join(" ") }), h("p", { class: "dim", text: count(group.channels.length) })));
-  el.replaceChildren(head, group.channels.length ? grid(group.channels, "list") : notice("Nothing here yet", "This list is empty."));
+    h("div", null, h("h1", { class: "display one-line", text: [group.badge, titleOf(group), group.key.startsWith("home:") ? sectionOf(group) : null].filter(Boolean).join(" ") }), h("p", { class: "dim", text: count(group.channels.length) })));
+  el.replaceChildren(head, group.channels.length ? grid(group.channels, "list") : notice(tr("Nothing here now"), tr("This list is empty after the latest update.")));
   el.scrollTop = keepScroll ? top : 0;
   el._last = null;
 }
 
 function renderAll() {
-  renderHome(); renderBrowse(); renderFavourites(); renderSearch(); renderSettings();
+  renderHome(); renderGuidePage(); renderBrowse(); renderFavourites(); renderSearch(); renderSettings();
   if (state.listKey) renderList(true);
 }
 
@@ -1017,7 +1422,7 @@ async function latestOf(channel) {
   // A channel the list gives no id is known by its address, the very thing that changes when a
   // link is repaired: it is found again by its name and country, if exactly one channel has them.
   if (!now && channel.id.startsWith("u:")) {
-    const name = channel.name.toLowerCase(), same = state.all.filter((c) => c.name.toLowerCase() === name && c.country === channel.country);
+    const name = channel.name.toLowerCase(), same = everyChannel().filter((c) => c.name.toLowerCase() === name && c.country === channel.country);
     if (same.length === 1) now = same[0];
   }
   return { channel: now, checked: fresh() };
@@ -1027,16 +1432,16 @@ async function latestOf(channel) {
 function apply(built) {
   const first = !state.catalog;
   state.all = built.all; state.at = built.at;
-  state.catalog = C.organize(state.all, state.at, effectiveTaste());
+  state.catalog = C.organize(state.all, state.at, effectiveTaste(), ownPairs());
   $("boot")?.remove();
-  if (first) { renderAll(); route(true); if (state.keys && !player.isOpen) focusDefault(); endSplash(); }
+  if (first) { renderAll(); if (!resumeLast()) route(true); if (state.keys && !player.isOpen) focusDefault(); endSplash(); }
   else keepingFocus(renderAll);
 }
 
 /** The same channels, laid out again after a choice in Settings changed what goes where. */
 function reorganize() {
-  if (!state.all.length) return;
-  state.catalog = C.organize(state.all, state.at, effectiveTaste());
+  if (!state.all.length || !state.catalog) return;
+  state.catalog = C.organize(state.all, state.at, effectiveTaste(), ownPairs());
   keepingFocus(renderAll);
 }
 
@@ -1071,11 +1476,13 @@ function show(name) {
   if (name !== "list") { state.tab = name; for (const tab of rail.querySelectorAll(".tab")) tab.classList.toggle("active", tab.dataset.tab === name); }
   if (current === target) return;
   if (current === screens.favourites && state.arranging) { state.arranging = false; state.moving = null; renderFavourites(); }
+  if (current === screens.list && name !== "list" && pin.isSet) state.adultOpen = false; // behind a PIN the list closes again when it is left
   const arriving = current !== null && moves();
   current = target; screenTurn++;
   for (const el of Object.values(screens)) { el.toggleAttribute("inert", el !== target); el.classList.remove("arrive"); }
   if (arriving) { void target.offsetWidth; target.classList.add("arrive"); } // rises into place; the first screen of a visit just appears
   if (name === "home") renderSpot();
+  if (name === "guide") { if (state.guide) fillGuide(true); renderGuidePage(); }
   if (state.keys && !rail.contains(document.activeElement)) focusDefault();
 }
 
@@ -1100,6 +1507,8 @@ function route(force = false) {
   const [name = "", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
   const arg = decode(rest.join("/"));
   if (name === "watch") return watch(arg);
+  if (name === "setup") return offerSetup(rest.join("/"));
+  state.setup = null;
   if (player.isOpen) closePlayer();
   if (name === "list") {
     if (state.listKey !== arg) { state.listKey = arg; renderList(); }
@@ -1132,12 +1541,14 @@ function openPlayer(queue, index) {
   returnFocus = active && appEl.contains(active) && active !== document.body ? active : null;
   appEl.toggleAttribute("inert", true);
   player.open(queue, index);
-  document.title = `${queue[index].name} on Airwave IPTV`;
+  document.title = tr("{0} on Airwave IPTV", queue[index].name);
+  checker.rest(); // the connection belongs to the picture now
 }
 
 function closePlayer() {
   player.close();
   document.title = "Airwave IPTV";
+  checkSoon();
   appEl.toggleAttribute("inert", false);
   if (state.keys) focus(returnFocus && returnFocus.isConnected && visible(returnFocus) ? returnFocus : entryOf(current) || activeTab());
   returnFocus = null;
@@ -1168,7 +1579,7 @@ function readGuideFile(job) {
   if (!guideWorker) return loadFile(job);
   return new Promise((resolve, reject) => { const id = ++guideJobs; guideWaiting.set(id, { job, resolve, reject }); guideWorker.postMessage({ id, job }); });
 }
-const guide = new Guide({ channels: () => state.all, own: () => GUIDE_URL, read: readGuideFile });
+const guide = new Guide({ channels: everyChannel, own: () => GUIDE_URL, home: () => state.taste.country, read: readGuideFile });
 
 const player = new Player({
   guide: (channel) => (state.guide ? guide.scheduleFor(channel) : null),
@@ -1183,14 +1594,16 @@ const player = new Player({
   onChannel: (c) => {
     const hash = `#/watch/${encodeURIComponent(c.id)}`;
     history.replaceState(history.state, "", hash); routed = hash; // changing channel is not a new page: Back still leaves in one step
-    document.title = `${c.name} on Airwave IPTV`;
+    document.title = tr("{0} on Airwave IPTV", c.name);
   },
   requestClose: () => (canGoBack() ? history.back() : go("#/", { replace: true })),
   focus: (el) => focus(el),
   keysMode: () => state.keys,
   toast,
+  remind: (channel, p) => remind(channel, p),
+  isReminded: (id, start) => reminders.isSet(id, start),
 });
-window.airwave = { player, state, guide }; // for poking at from the browser's console
+window.airwave = { player, state, guide, checker, reminders, pin }; // for poking at from the browser's console
 
 // ------------------------------------------------------------------- focus
 
@@ -1318,6 +1731,7 @@ function move(dir, repeat) {
   const cur = active && root.contains(active) && active.matches("[data-focus]") && visible(active) ? active : null;
   if (!cur) return focusDefault();
 
+  if (cur === guideView.grid && guideView.move(dir, repeat)) return;
   const inRail = rail.contains(cur);
   if (inRail && dir === (wide.matches ? "right" : "up")) return focus(entryOf(current), repeat); // back into the screen, where you left it
 
@@ -1420,11 +1834,13 @@ document.addEventListener("focusin", (e) => {
 const BACK_KEYS = new Set(["Escape", "Backspace", "BrowserBack", "GoBack"]);
 const BACK_CODES = new Set([461, 10009]); // LG and Samsung remotes
 const DIRECTIONS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-const isTyping = (el) => el instanceof HTMLInputElement;
+const isTyping = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 
 function goBack() {
   const active = document.activeElement;
   if (isTyping(active)) active.blur();
+  if (guideView.close()) { if (state.keys && guideView.grid) focus(guideView.grid); return; }
+  if (state.setup) return leaveSetup();
   if (current === screens.list) return canGoBack() ? history.back() : go("#/browse", { replace: true });
   if (current === screens.settings && state.settingsPage) return closeSettingsPage(); // out of a list of choices first
   if (current === screens.favourites && state.arranging) {
@@ -1440,24 +1856,24 @@ function goBack() {
 
 // ------------------------------------------------------------ key help
 
-const HELP = [
-  ["In the lists", [
-    ["Arrow keys", "Move around"],
-    ["Enter", "Play the channel, or choose"],
-    ["Hold Enter", "Add to Favourites, or take out"],
-    ["Esc or Backspace", "Back"],
-    ["?", "This list"],
+const HELP = () => [
+  [tr("In the lists"), [
+    [tr("Arrow keys"), tr("Move around")],
+    ["Enter", tr("Play the channel, or choose")],
+    [tr("Hold Enter"), tr("Add to Favourites, or take out")],
+    ["Esc / Backspace", tr("Back")],
+    ["?", tr("This list")],
   ]],
-  ["While watching", [
-    ["Up, Down", "Previous and next channel"],
-    ["Enter", "Controls and the channel list"],
-    ["Space or K", "Pause and play"],
-    ["M", "Sound off and on"],
-    ["+ and \u2212", "Volume"],
-    ["F", "Full screen"],
-    ["P", "Small window"],
-    ["0 to 9", "Type a channel's number"],
-    ["Esc or Backspace", "Back"],
+  [tr("While watching"), [
+    ["\u2191 \u2193", tr("Previous and next channel")],
+    ["Enter", tr("Controls and the channel list")],
+    ["Space / K", tr("Pause and play")],
+    ["M", tr("Sound off and on")],
+    ["+ \u2212", tr("Volume")],
+    ["F", tr("Full screen")],
+    ["P", tr("Small window")],
+    ["0 – 9", tr("Type a channel's number")],
+    ["Esc / Backspace", tr("Back")],
   ]],
 ];
 let helpEl = null, helpFrom = null;
@@ -1465,11 +1881,11 @@ let helpEl = null, helpFrom = null;
 function showHelp() {
   if (helpEl) return;
   helpFrom = document.activeElement;
-  const close = h("button", { class: "pill selected", type: "button", text: "Close" });
-  helpEl = h("div", { class: "help", role: "dialog", "aria-modal": "true", "aria-label": "Keyboard shortcuts" },
+  const close = h("button", { class: "pill selected", type: "button", text: tr("Close") });
+  helpEl = h("div", { class: "help", role: "dialog", "aria-modal": "true", "aria-label": tr("Keyboard shortcuts") },
     h("div", { class: "help-card" },
-      h("h2", { class: "heading", text: "Keys" }),
-      h("div", { class: "help-groups" }, ...HELP.map(([title, keys]) => h("section", null,
+      h("h2", { class: "heading", text: tr("Keys") }),
+      h("div", { class: "help-groups" }, ...HELP().map(([title, keys]) => h("section", null,
         h("h3", { text: title }),
         h("dl", null, ...keys.flatMap(([key, does]) => [h("dt", null, h("kbd", { text: key })), h("dd", { text: does })]))))),
       close));
@@ -1496,6 +1912,12 @@ window.addEventListener("keydown", (e) => {
     if (back || e.key === "Enter" || e.key === " " || e.key === "?") hideHelp();
     return;
   }
+  if (state.due && !typing && (back || e.key === "Enter")) { // a reminder is up: these two keys belong to it
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) { if (back) dismissDue(); else watchDue(); }
+    return;
+  }
+  if (padEl && padEl.isConnected && !padEl.closest("[inert]") && !typing && !player.isOpen && (/^\d$/.test(e.key) || e.key === "Backspace")) { e.preventDefault(); if (!e.repeat) padEl.type(e.key); return; }
   if (e.key === "?" && !typing) { e.preventDefault(); showHelp(); return; }
   if (back && typing && e.key === "Backspace") return; // deleting a letter
   const dir = DIRECTIONS[e.key];
@@ -1524,6 +1946,8 @@ window.addEventListener("keydown", (e) => {
     return move(dir, e.repeat);
   }
   if (e.key !== "Enter") return;
+  if (document.activeElement === guideView.grid) { e.preventDefault(); if (!e.repeat) guideView.enter(); return; }
+  if (typing && e.target !== searchInput) return; // a form of its own
   if (typing) { // done typing: on to the results
     const first = searchResults && searchResults.querySelector("[data-focus]");
     if (first) { e.preventDefault(); focus(first); }
@@ -1620,11 +2044,12 @@ document.addEventListener("click", (e) => {
       if (state.keys) focus(screens.browse.querySelector(".pill.selected"));
       return;
     case "refresh":
-      if (!state.catalog) $("boot").replaceChildren(h("div", { class: "spinner" }), h("p", { text: "Fetching the channel list" }));
+      if (!state.catalog) $("boot").replaceChildren(h("div", { class: "spinner" }), h("p", { text: tr("Fetching the channel list") }));
       return refresh().then((result) => {
-        if (result === "changed") toast(`Channel list updated: ${count(state.catalog.channels.length)}`);
-        else if (result === "same") toast("The channel list is up to date");
+        if (result === "changed") toast(tr("Channel list updated: {0}", count(state.catalog.channels.length)));
+        else if (result === "same") toast(tr("The channel list is up to date"));
       });
+    case "guide-on": setGuide(true); renderGuidePage(); return;
     case "help": showHelp(); break;
     case "install":
       if (installEvent) { installEvent.prompt(); installEvent = null; renderSettings(); }
@@ -1635,8 +2060,10 @@ document.addEventListener("click", (e) => {
 window.addEventListener("popstate", () => route());
 window.addEventListener("hashchange", () => route());
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; renderSettings(); });
-window.addEventListener("appinstalled", () => { installEvent = null; renderSettings(); toast("Airwave is installed"); });
+window.addEventListener("appinstalled", () => { installEvent = null; renderSettings(); toast(tr("Airwave is installed on this device.")); });
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && pin.isSet && state.adultOpen) { state.adultOpen = false; if (current === screens.list) renderList(); } // behind a PIN the list closes when the page is left
+  if (document.hidden) checker.rest(); else { reminders.look(); minute(); }
   if (!document.hidden && state.catalog && Date.now() - state.catalog.updatedAt > STALE_MS) refresh();
 });
 
@@ -1644,17 +2071,22 @@ document.addEventListener("visibilitychange", () => {
 
 async function start() {
   loadUser();
+  if (await useWords(state.words) !== "en") dressPage(rail, playerEl, $("splash"));
+  root.lang = tongue();
   useHealth(store.get(KEY_HEALTH, null));
   loadHealth();
   if (looksLikeTv) setKeys(true);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/tv/sw.js", { scope: "/tv/" }).catch(() => { /* the app works without it */ });
 
   // What was saved last time shows at once; the network is asked afterwards.
+  await loadOwnSaved();
   const saved = await readSaved(await listCache());
   if (saved.main) {
     try { apply(await build(saved)); } catch { saved.main = null; }
   }
-  if (!saved.main || Date.now() - saved.at > STALE_MS) await refresh();
+  if (!saved.main || Date.now() - saved.at > STALE_MS) await refresh(); else loadOwn(false);
+  minute();
+  setInterval(minute, 60_000);
 }
 
 start();

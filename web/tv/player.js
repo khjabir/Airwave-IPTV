@@ -1,6 +1,7 @@
 // The full-screen player: plays a channel, falls through its links when one fails,
 // and handles the remote while watching. Screen-drawing helpers are handed in by app.js.
 
+import { tr } from "./words.js";
 import { scoreOf, order, DEAD, SLOW, UNKNOWN } from "./catalog.js";
 import { onNow } from "./guide.js";
 
@@ -130,7 +131,7 @@ export class Player {
       else this.showPanel(false);
     });
     this.native = this.video.canPlayType(HLS_TYPE) !== "";
-    document.addEventListener("fullscreenchange", () => { this.$("p-full").setAttribute("aria-label", document.fullscreenElement ? "Leave full screen" : "Full screen"); });
+    document.addEventListener("fullscreenchange", () => { this.$("p-full").setAttribute("aria-label", document.fullscreenElement ? tr("Leave full screen") : tr("Full screen")); });
     if (!document.fullscreenEnabled) this.$("p-full").hidden = true;
 
     this.previous = null; this.typed = ""; this.menu = null; this.sleepAt = null; this.brightness = 1; this.swallow = 0;
@@ -272,9 +273,9 @@ export class Player {
       const bar = document.createElement("div"); bar.className = "g-bar";
       const done = document.createElement("i"); done.style.width = `${(Math.max(0, Math.min(1, (Date.now() - from) / (to - from))) * 100).toFixed(1)}%`;
       bar.append(done);
-      box.append(line("g-now", "Now", title, `${time(from)} – ${time(to)}`), bar);
+      box.append(line("g-now", tr("Now"), title, `${time(from)} – ${time(to)}`), bar);
     }
-    if (on.next) box.append(line("g-next", "Next", on.next[2], time(on.next[0])));
+    if (on.next) box.append(line("g-next", tr("Next"), on.next[2], time(on.next[0])));
     return box;
   }
 
@@ -299,7 +300,7 @@ export class Player {
     // nobody pressing anything, and the channel carries it from then on.
     this.checked = false;
     if (this.hooks.latest) {
-      this.$("p-wait-note").textContent = "Looking for a newer link";
+      this.$("p-wait-note").textContent = tr("Looking for a newer link");
       let found = null;
       try { found = await this.hooks.latest(channel); } catch { /* could not ask: told as before */ }
       if (token !== this.token) return;
@@ -312,7 +313,7 @@ export class Player {
         this.queue[this.index] = found.channel;
         if (found.channel.id !== channel.id) this.hooks.onChannel(found.channel); // (one found again by name has a new id: the address bar should name it)
         this.renderNow();
-        this.say("Found a newer link");
+        this.say(tr("Found a newer link"));
         const ranked = await rank({ ...found.channel, streams: newer }, this.native);
         if (token !== this.token) return;
         if (await this.tryEach(ranked, token)) return;
@@ -462,10 +463,10 @@ export class Player {
     this.closeMenu();
     this.show("p-wait", false); this.show("p-sound", false); this.show("p-paused", false);
     const c = this.channel;
-    this.$("p-error-title").textContent = `${c.name} isn't playing here`;
+    this.$("p-error-title").textContent = tr("{0} isn't playing here", c.name);
     this.$("p-error-text").textContent =
-      (c.geo ? "This stream is limited to viewers in its home country, or is offline for now."
-        : "The stream is offline, or its server doesn't allow playback in a web browser. The Android app can often play what a browser can't.")
+      (c.geo ? tr("This stream is limited to viewers in its home country, or its broadcaster has taken it offline for now.")
+        : tr("The stream is offline, or its server doesn't allow playback in a web browser. The Android app can often play what a browser can't."))
       + (this.checked ? " The channel list was checked just now and has no newer link for it." : "")
       + (c.youtube ? " Its official stream is also on YouTube." : "");
     const error = this.$("p-error");
@@ -499,8 +500,8 @@ export class Player {
     const note = (text, cls) => { const s = document.createElement("span"); if (cls) s.className = cls; s.textContent = text; meta.append(s); };
     if (this.playing && this.video.videoHeight > 0) note(`${this.video.videoHeight}p`);
     if (this.queue.length > 1) note(`${this.index + 1} of ${this.queue.length}`, "faint");
-    if (this.video.muted && !this.autoMuted) note("Sound off", "gold");
-    if (this.sleepAt) note(`Sleep in ${this.sleepMinutesLeft()} min`, "gold");
+    if (this.video.muted && !this.autoMuted) note(tr("Sound off"), "gold");
+    if (this.sleepAt) note(tr("Sleep in {0} min", this.sleepMinutesLeft()), "gold");
     info.append(name, meta);
     const lines = this.guideLines();
     if (lines) info.append(lines);
@@ -518,7 +519,7 @@ export class Player {
 
   renderFavourite() {
     const on = this.hooks.isFavourite(this.channel.id);
-    const b = this.$("p-fav"); b.textContent = on ? "In Favourites" : "Add to Favourites"; b.classList.toggle("selected", on);
+    const b = this.$("p-fav"); b.textContent = on ? tr("In Favourites") : tr("Add to Favourites"); b.classList.toggle("selected", on);
   }
 
   /** The list being zapped through. Long lists show a window around the current channel. */
@@ -599,7 +600,7 @@ export class Player {
   renderPlayState() {
     const paused = this.playing && this.video.paused;
     for (const b of this.root.querySelectorAll('[data-act="play"]')) {
-      b.setAttribute("aria-label", paused ? "Play" : "Pause");
+      b.setAttribute("aria-label", paused ? tr("Play") : tr("Pause"));
       b.querySelector("path").setAttribute("d", paused ? ICON.play : ICON.pause);
     }
     this.show("p-paused", paused && !this.panel && !this.menu && !this.failed);
@@ -608,7 +609,7 @@ export class Player {
   toggleMute() {
     this.autoMuted = false; this.show("p-unmute", false);
     this.video.muted = !this.video.muted;
-    this.say(this.video.muted ? "Sound off" : "Sound on");
+    this.say(this.video.muted ? tr("Sound off") : tr("Sound on"));
   }
 
   setVolume(value) {
@@ -620,7 +621,7 @@ export class Player {
 
   renderSound() {
     const silent = this.video.muted || this.video.volume === 0, b = this.$("p-mute");
-    b.setAttribute("aria-label", silent ? "Turn sound on" : "Turn sound off");
+    b.setAttribute("aria-label", silent ? tr("Turn sound on") : tr("Turn sound off"));
     b.querySelector("path").setAttribute("d", silent ? ICON.silent : ICON.sound);
     this.$("p-volume").value = String(Math.round((this.video.muted ? 0 : this.video.volume) * 100));
   }
@@ -647,12 +648,12 @@ export class Player {
 
   togglePip() {
     const v = this.video;
-    if (!this.canPip()) return this.say("This browser has no small window");
+    if (!this.canPip()) return this.say(tr("This browser has no small window"));
     try {
       if (document.pictureInPictureElement) document.exitPictureInPicture();
-      else if (typeof v.requestPictureInPicture === "function") v.requestPictureInPicture().catch(() => this.say("The small window could not be opened"));
+      else if (typeof v.requestPictureInPicture === "function") v.requestPictureInPicture().catch(() => this.say(tr("The small window could not be opened")));
       else v.webkitSetPresentationMode(v.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
-    } catch { this.say("The small window could not be opened"); }
+    } catch { this.say(tr("The small window could not be opened")); }
   }
 
   /** Stops playback and leaves the player after `minutes`; null turns the timer off. */
@@ -662,7 +663,7 @@ export class Player {
     if (minutes) this.timers.sleep = setTimeout(() => {
       this.sleepAt = null;
       this.video.pause();
-      if (this.hooks.toast) this.hooks.toast("Sleep timer: playback stopped");
+      if (this.hooks.toast) this.hooks.toast(tr("Sleep timer: playback stopped"));
       this.hooks.requestClose();
     }, minutes * 60_000);
   }
@@ -692,22 +693,22 @@ export class Player {
   audioChoices() {
     const tracks = this.hls ? this.hls.audioTracks || [] : [];
     if (tracks.length < 2) return [];
-    return tracks.map((t, i) => ({ label: t.name || languageName(t.lang) || `Sound ${i + 1}`, on: this.hls.audioTrack === i, pick: () => { this.hls.audioTrack = i; } }));
+    return tracks.map((t, i) => ({ label: t.name || languageName(t.lang) || tr("Sound {0}", i + 1), on: this.hls.audioTrack === i, pick: () => { this.hls.audioTrack = i; } }));
   }
 
   subtitleChoices() {
     const out = [];
     if (this.hls && (this.hls.subtitleTracks || []).length) {
       const hls = this.hls;
-      out.push({ label: "Off", on: hls.subtitleTrack < 0, pick: () => { hls.subtitleTrack = -1; } });
-      hls.subtitleTracks.forEach((t, i) => out.push({ label: t.name || languageName(t.lang) || `Subtitles ${i + 1}`, on: hls.subtitleTrack === i, pick: () => { hls.subtitleDisplay = true; hls.subtitleTrack = i; } }));
+      out.push({ label: tr("Off"), on: hls.subtitleTrack < 0, pick: () => { hls.subtitleTrack = -1; } });
+      hls.subtitleTracks.forEach((t, i) => out.push({ label: t.name || languageName(t.lang) || tr("Subtitles {0}", i + 1), on: hls.subtitleTrack === i, pick: () => { hls.subtitleDisplay = true; hls.subtitleTrack = i; } }));
       return out;
     }
     const tracks = [...this.video.textTracks].filter((t) => t.kind === "subtitles" || t.kind === "captions");
     if (!tracks.length) return out;
     const show = (chosen) => { for (const t of tracks) t.mode = t === chosen ? "showing" : "disabled"; };
-    out.push({ label: "Off", on: !tracks.some((t) => t.mode === "showing"), pick: () => show(null) });
-    tracks.forEach((t, i) => out.push({ label: t.label || languageName(t.language) || `Subtitles ${i + 1}`, on: t.mode === "showing", pick: () => show(t) }));
+    out.push({ label: tr("Off"), on: !tracks.some((t) => t.mode === "showing"), pick: () => show(null) });
+    tracks.forEach((t, i) => out.push({ label: t.label || languageName(t.language) || tr("Subtitles {0}", i + 1), on: t.mode === "showing", pick: () => show(t) }));
     return out;
   }
 
@@ -738,51 +739,53 @@ export class Player {
 
   renderMenu() {
     const then = (action) => () => { action(); this.openMenu("main"); }; // after a choice, back to the menu to see it took
-    let title = "Options", items = [], note = "";
+    let title = tr("Options"), items = [], note = "";
     const on = this.onNow(), time = this.hooks.clockTime;
     if (this.menu === "main") {
       const height = this.video.videoHeight;
       const page = (id) => ({ page: id, pick: () => this.openMenu(id) });
-      if (on) items.push({ title: "Programme guide", value: on.now ? `Now: ${on.now[2]}` : `${time(on.next[0])}: ${on.next[2]}`, ...page("guide") });
-      if (this.previous != null) items.push({ title: "Last channel", value: this.queue[this.previous].name, pick: () => { this.recall(); this.closeMenu(); } });
-      items.push({ title: "Picture size", value: ASPECTS.find((a) => a.id === this.aspect).title, ...page("picture") });
-      if (this.qualities().length) items.push({ title: "Quality", value: this.quality ? `${this.quality}p` : `Automatic${height ? ` (${height}p now)` : ""}`, ...page("quality") });
+      if (on) items.push({ title: tr("Programme guide"), value: on.now ? tr("Now: {0}", on.now[2]) : `${time(on.next[0])}: ${on.next[2]}`, ...page("guide") });
+      if (this.previous != null) items.push({ title: tr("Last channel"), value: this.queue[this.previous].name, pick: () => { this.recall(); this.closeMenu(); } });
+      items.push({ title: tr("Picture size"), value: tr(ASPECTS.find((a) => a.id === this.aspect).title), ...page("picture") });
+      if (this.qualities().length) items.push({ title: tr("Quality"), value: this.quality ? `${this.quality}p` : tr("Automatic") + (height ? tr(" ({0}p now)", height) : ""), ...page("quality") });
       const audio = this.audioChoices(), subtitles = this.subtitleChoices();
-      if (audio.length) items.push({ title: "Sound language", value: (audio.find((a) => a.on) || audio[0]).label, ...page("audio") });
-      if (subtitles.length) items.push({ title: "Subtitles", value: (subtitles.find((a) => a.on) || subtitles[0]).label, ...page("subtitles") });
-      items.push({ title: "Sleep timer", value: this.sleepAt ? `${this.sleepMinutesLeft()} min left` : "Off", ...page("sleep") });
-      if (this.canPip()) items.push({ title: "Small window", value: "Keep watching over other pages", pick: () => { this.closeMenu(); this.togglePip(); } });
-      if (this.hooks.hide) items.push({ title: "Hide this channel", value: "Takes it out of every list. Settings can bring it back.", pick: () => {
+      if (audio.length) items.push({ title: tr("Sound language"), value: (audio.find((a) => a.on) || audio[0]).label, ...page("audio") });
+      if (subtitles.length) items.push({ title: tr("Subtitles"), value: (subtitles.find((a) => a.on) || subtitles[0]).label, ...page("subtitles") });
+      items.push({ title: tr("Sleep timer"), value: this.sleepAt ? tr("{0} min left", this.sleepMinutesLeft()) : tr("Off"), ...page("sleep") });
+      if (this.canPip()) items.push({ title: tr("Small window"), value: tr("Keep watching over other pages"), pick: () => { this.closeMenu(); this.togglePip(); } });
+      if (this.hooks.hide) items.push({ title: tr("Hide this channel"), value: tr("Takes it out of every list. Settings can bring it back."), pick: () => {
         const gone = this.channel;
         this.closeMenu();
         if (this.queue.length > 1) { this.zap(1); this.drop(gone); } else this.hooks.requestClose();
         this.hooks.hide(gone);
       } });
     } else if (this.menu === "guide") {
-      title = `On ${this.channel.name}`;
+      title = tr("On {0}", this.channel.name);
       const about = (p, lead) => [lead, p[3], p[5], p[4]].filter(Boolean).join("  ·  ");
       const stay = () => this.touch();
-      if (on && on.now) items.push({ title: on.now[2], value: about(on.now, `Now, ${time(on.now[0])} to ${time(on.now[1])}`), on: true, pick: stay });
-      if (on && on.next) items.push({ title: on.next[2], value: about(on.next, `Next, at ${time(on.next[0])}`), pick: stay });
-      for (const p of on ? on.later : []) items.push({ title: p[2], value: about(p, time(p[0])), brief: true, pick: stay });
-      note = on ? `From ${this.guide.credit}. Guides are kept by volunteers and can be wrong or late. Times are in this device's time zone.` : "No programme guide covers this channel at the moment.";
+      if (on && on.now) items.push({ title: on.now[2], value: about(on.now, tr("Now, {0} to {1}", time(on.now[0]), time(on.now[1]))), on: true, pick: stay });
+      // One that comes later can be pressed for a reminder; the tick says it is set.
+      const bell = (p) => ({ on: this.hooks.isReminded(this.channel.id, p[0]), pick: () => { this.hooks.remind(this.channel, p); this.openMenu("guide"); } });
+      if (on && on.next) items.push({ title: on.next[2], value: about(on.next, tr("Next, at {0}", time(on.next[0]))), ...bell(on.next) });
+      for (const p of on ? on.later : []) items.push({ title: p[2], value: about(p, time(p[0])), brief: true, ...bell(p) });
+      note = on ? `${tr("Press a later programme to be reminded of it.")} ${tr("From {0}. Guides are kept by volunteers and can be wrong or late. Times are in this device's time zone.", tr(this.guide.credit))}` : tr("No programme guide covers this channel at the moment.");
     } else if (this.menu === "picture") {
-      title = "Picture size";
-      items = ASPECTS.map((a) => ({ title: a.title, value: a.detail, on: this.aspect === a.id, pick: then(() => this.setAspect(a.id)) }));
+      title = tr("Picture size");
+      items = ASPECTS.map((a) => ({ title: tr(a.title), value: tr(a.detail), on: this.aspect === a.id, pick: then(() => this.setAspect(a.id)) }));
     } else if (this.menu === "quality") {
-      title = "Quality";
-      items = [{ title: "Automatic", value: "Follows your connection", on: !this.quality, pick: then(() => this.chooseQuality(null)) },
+      title = tr("Quality");
+      items = [{ title: tr("Automatic"), value: tr("Follows your connection"), on: !this.quality, pick: then(() => this.chooseQuality(null)) },
         ...this.qualities().map((h) => ({ title: `${h}p`, on: this.quality === h, pick: then(() => this.chooseQuality(h)) }))];
     } else if (this.menu === "audio") {
-      title = "Sound language";
+      title = tr("Sound language");
       items = this.audioChoices().map((a) => ({ title: a.label, on: a.on, pick: then(a.pick) }));
     } else if (this.menu === "subtitles") {
-      title = "Subtitles";
+      title = tr("Subtitles");
       items = this.subtitleChoices().map((a) => ({ title: a.label, on: a.on, pick: then(a.pick) }));
     } else if (this.menu === "sleep") {
-      title = "Sleep timer";
-      items = [{ title: "Off", on: !this.sleepAt, pick: then(() => this.sleepIn(null)) },
-        ...[15, 30, 60, 90].map((m) => ({ title: `${m} minutes`, pick: then(() => this.sleepIn(m)) }))];
+      title = tr("Sleep timer");
+      items = [{ title: tr("Off"), on: !this.sleepAt, pick: then(() => this.sleepIn(null)) },
+        ...[15, 30, 60, 90].map((m) => ({ title: tr("{0} minutes", m), pick: then(() => this.sleepIn(m)) }))];
     }
     this.$("p-menu-title").textContent = title;
     const rows = items.map((item) => {
@@ -827,7 +830,7 @@ export class Player {
     const n = Number(this.typed);
     this.typed = ""; this.renderTyped();
     if (!n) return;
-    if (n <= this.queue.length) this.select(n - 1); else this.say(`No channel ${n} in this list`);
+    if (n <= this.queue.length) this.select(n - 1); else this.say(tr("No channel {0} in this list", n));
   }
 
   cancelTyped() { clearTimeout(this.timers.type); this.typed = ""; this.renderTyped(); }
@@ -836,7 +839,7 @@ export class Player {
     const el = this.$("p-typed"), c = this.queue[Number(this.typed) - 1];
     el.hidden = !this.typed;
     el.querySelector("b").textContent = this.typed;
-    el.querySelector("span").textContent = c ? c.name : "No channel with this number";
+    el.querySelector("span").textContent = c ? c.name : tr("No channel with this number");
   }
 
   // ------------------------------------------------------- touch gestures
@@ -847,7 +850,7 @@ export class Player {
     if (!kind) { this.timers.level = setTimeout(() => { el.hidden = true; }, LEVEL_MS); return; }
     el.querySelector("path").setAttribute("d", kind === "brightness" ? ICON.bright : value <= 0 ? ICON.silent : ICON.sound);
     el.querySelector("i").style.width = `${Math.round(value * 100)}%`;
-    el.querySelector("b").textContent = `${kind === "brightness" ? "Brightness" : "Volume"} ${Math.round(value * 100)}%`;
+    el.querySelector("b").textContent = `${kind === "brightness" ? tr("Brightness") : tr("Volume")} ${Math.round(value * 100)}%`;
     el.hidden = false; this.$("p-note").hidden = true;
     if (!active) this.timers.level = setTimeout(() => { el.hidden = true; }, LEVEL_MS + 500);
   }
@@ -858,7 +861,7 @@ export class Player {
     const forward = fraction < 0, armed = Math.abs(fraction) > SWIPE_FRACTION;
     const target = this.queue[(this.index + (forward ? 1 : -1) + this.queue.length) % this.queue.length];
     el.classList.toggle("armed", armed);
-    el.querySelector("small").textContent = (forward ? "Next" : "Previous") + (armed ? ": let go to switch" : "");
+    el.querySelector("small").textContent = armed ? tr("{0}: let go to switch", forward ? tr("Next") : tr("Previous")) : forward ? tr("Next") : tr("Previous");
     el.querySelector("b").textContent = target.name;
     el.hidden = false;
   }
@@ -883,7 +886,7 @@ export class Player {
         if (g.y < EDGE || g.y > h - EDGE) g.mode = "ignore"; // the edges belong to the phone's own swipes
         else if (Math.abs(dy) <= Math.abs(dx)) g.mode = "channel";
         else if (g.x < w / 2) { g.mode = "brightness"; g.from = this.brightness; }
-        else if (this.volumeFixed) { g.mode = "ignore"; this.say("Use the volume buttons on your device"); }
+        else if (this.volumeFixed) { g.mode = "ignore"; this.say(tr("Use the volume buttons on your device")); }
         else { g.mode = "volume"; g.from = this.video.muted ? 0 : this.video.volume; }
         this.touch();
       }
@@ -957,7 +960,7 @@ export class Player {
     if (k === "m" || k === "M") { if (!e.repeat) this.toggleMute(); return true; }
     if (k === "p" || k === "P") { if (!e.repeat) this.togglePip(); return true; }
     if (k === "+" || k === "=" || k === "-") {
-      if (this.volumeFixed) this.say("Use the volume buttons on your device");
+      if (this.volumeFixed) this.say(tr("Use the volume buttons on your device"));
       else { this.setVolume((this.video.muted ? 0 : this.video.volume) + (k === "-" ? -0.1 : 0.1)); this.showLevel("volume", this.video.volume, false); }
       return true;
     }

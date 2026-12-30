@@ -38,6 +38,8 @@ export function parseM3u(text) {
         const key = line.slice(11, eq), value = line.slice(eq + 1);
         if (key === "http-user-agent") ua = value; else if (key === "http-referrer") ref = value;
       }
+    } else if (line.startsWith("#EXTGRP:")) {
+      if (attrs && !attrs["group-title"]) attrs["group-title"] = line.slice(8).trim();
     } else if (line[0] !== "#") {
       if (attrs) {
         const name = cleanName(rawName);
@@ -64,7 +66,8 @@ export function parseM3u(text) {
 /** Fills `out` with the key="value" pairs of an #EXTINF line and returns the display name. */
 function readInfo(line, out) {
   let i = line.indexOf(" ");
-  if (i < 0) { const c = line.indexOf(","); return c < 0 ? "" : line.slice(c + 1); }
+  const plain = line.indexOf(",");
+  if (i < 0 || (plain >= 0 && plain < i)) return plain < 0 ? "" : line.slice(plain + 1).trim(); // "#EXTINF:-1,Name": nothing but a name
   const n = line.length;
   while (i < n) {
     while (i < n && line[i] === " ") i++;
@@ -328,14 +331,15 @@ const sorted = (list, order) => list.slice().sort(order);
  * Builds every list the app shows. `taste` says which language and country Home opens on and what
  * is hidden; with the defaults that is Malayalam first, then India, then the world.
  */
-export function organize(all, updatedAt = Date.now(), taste = DEFAULT_TASTE) {
+export function organize(all, updatedAt = Date.now(), taste = DEFAULT_TASTE, own = []) {
   const language = taste.language || null, country = taste.country || null;
   const hiddenChannels = new Set(taste.hiddenChannels || []), hiddenCategories = new Set(taste.hiddenCategories || []);
   const shown = (category) => !hiddenCategories.has(category);
   // A channel goes when every category it is filed under has been hidden.
   const hiddenByCategory = (c) => (c.categories.length ? !c.categories.some(shown) : !shown(NO_CATEGORY));
   const kept = all.filter((c) => !hiddenChannels.has(c.id));
-  const adult = shown(ADULT) ? sorted(kept.filter((c) => c.adult), byName) : [];
+  const mine = own.map(([list, theirs]) => [list, theirs.filter((c) => !hiddenChannels.has(c.id))]); // the viewer's own playlists
+  const adult = shown(ADULT) ? sorted([...kept, ...mine.flatMap(([, l]) => l)].filter((c) => c.adult), byName) : [];
   const channels = sorted(kept.filter((c) => !c.adult && !hiddenByCategory(c)), byName);
 
   const speaksHome = (c) => language !== null && c.languages.includes(language);
@@ -346,6 +350,17 @@ export function organize(all, updatedAt = Date.now(), taste = DEFAULT_TASTE) {
   const group = (key, title, list, extra = {}) => ({ key, title, channels: list, badge: null, section: null, preview: 24, adult: false, ...extra });
 
   const home = [];
+  // The viewer's own playlists first, in the order they were added and their channels in the playlist's order.
+  const owned = [];
+  for (const [list, theirs] of mine) {
+    const fit = theirs.filter((c) => !c.adult);
+    if (!fit.length) continue;
+    home.push(group(`own:${list.id}`, list.name, fit));
+    owned.push(group(`own:${list.id}`, list.name, fit));
+    const inside = new Map();
+    for (const c of fit) { const g = c.categories[0] || ""; (inside.get(g) || inside.set(g, []).get(g)).push(c); }
+    if (inside.size > 1) for (const [name, channelsIn] of inside) if (name) owned.push(group(`own:${list.id}:${name}`, name, channelsIn, { section: list.name }));
+  }
   const row = (key, title, list, section = null, preview = 24) => { if (list.length) home.push(group(`home:${key}`, title, list, { section, preview })); };
 
   // 1. The home language, entertainment first.
@@ -403,12 +418,13 @@ export function organize(all, updatedAt = Date.now(), taste = DEFAULT_TASTE) {
   const countries = [...byCountry].map(([code, list]) => group(`country:${code}`, countryName(code), sorted(list, byFocus), { badge: flag(code) }))
     .sort((a, b) => place(a) - place(b) || cmp(a.title, b.title));
 
-  const byId = new Map([...channels, ...adult].map((c) => [c.id, c]));
-  const groups = new Map([...home, ...categories, ...languages, ...countries].map((g) => [g.key, g]));
+  const everything = owned.length ? sorted([...channels, ...mine.flatMap(([, l]) => l.filter((c) => !c.adult))], byName) : channels;
+  const byId = new Map([...everything, ...adult].map((c) => [c.id, c]));
+  const groups = new Map([...owned, ...home, ...categories, ...languages, ...countries].map((g) => [g.key, g]));
   return {
-    channels, adult, home, categories, languages, countries, updatedAt,
+    channels: everything, adult, home, categories, languages, countries, own: owned, taste: { language, country }, updatedAt,
     channel: (id) => byId.get(id) || null,
-    group: (key) => (key === "all" ? group("all", "All channels", channels) : groups.get(key) || null),
+    group: (key) => (key === "all" ? group("all", "All channels", everything) : groups.get(key) || null),
   };
 }
 

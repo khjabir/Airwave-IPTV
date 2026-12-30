@@ -8,6 +8,11 @@
 @font-face { font-family: "Anek"; font-weight: 500; font-display: swap; src: url("/assets/fonts/anek_medium.ttf") format("truetype"); }
 @font-face { font-family: "Anek"; font-weight: 600; font-display: swap; src: url("/assets/fonts/anek_semibold.ttf") format("truetype"); }
 @font-face { font-family: "Anek Wide"; font-weight: 600; font-display: swap; src: url("/assets/fonts/anek_display.ttf") format("truetype"); }
+/* The same typeface with Malayalam letters: fetched only when there is Malayalam on the page. */
+@font-face { font-family: "Anek"; font-weight: 400; font-display: swap; src: url("/assets/fonts/anek_ml_regular.ttf") format("truetype"); unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC; }
+@font-face { font-family: "Anek"; font-weight: 500; font-display: swap; src: url("/assets/fonts/anek_ml_medium.ttf") format("truetype"); unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC; }
+@font-face { font-family: "Anek"; font-weight: 600; font-display: swap; src: url("/assets/fonts/anek_ml_semibold.ttf") format("truetype"); unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC; }
+@font-face { font-family: "Anek Wide"; font-weight: 600; font-display: swap; src: url("/assets/fonts/anek_ml_display.ttf") format("truetype"); unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC; }
 
 /* The size a card is drawn at under the highlight. Registered as a number so that it can change
    gradually: the card then grows smoothly without becoming a layer of its own, which on a page
@@ -187,6 +192,7 @@ html .splash .s-note { animation: s-note 360ms linear 1.6s both !important; } /*
 .spot-brand { display: none; flex: none; width: 1.9rem; height: 1.9rem; }
 .spot-brand img { width: 100%; height: 100%; display: block; }
 .spot .meta { display: flex; gap: 1.1rem; align-items: baseline; min-height: 1.5em; }
+.spot .meta .gold { color: var(--gold); }
 .spot .meta .caution { color: var(--gold); }
 @media (max-width: 899px) {
   .spot { position: static; min-height: 0; padding: 0.9rem var(--edge) 0.2rem var(--start); background: none; }
@@ -213,7 +219,7 @@ html .splash .s-note { animation: s-note 360ms linear 1.6s both !important; } /*
 
 /* ------------------------------------------------------------------ cards */
 
-.card { flex: 0 0 var(--card); width: var(--card); display: block; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.card { align-self: flex-start; flex: 0 0 var(--card); width: var(--card); display: block; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .card img { pointer-events: none; -webkit-user-drag: none; }
 .grid .card { width: auto; }
 .plate {
@@ -243,6 +249,10 @@ html:not(.lite) .plate.as-is img { filter: drop-shadow(0 0 0.09rem rgba(255, 255
 .keys .card:focus { position: relative; z-index: 1; } /* its glow lies over the neighbours */
 .keys .card:focus .name { color: var(--cotton); }
 .card:active .plate { --lift: 0.97; transform: scale(var(--lift, 0.97)); }
+/* What is on now, where a guide knows. */
+.card .on { display: block; margin: 0.05rem 0.15rem 0; font-size: 0.75rem; line-height: 1.35; color: var(--dusk); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.keys .card:focus .on { color: var(--gold); }
+.card.faint .on { opacity: 0.4; }
 .card.faint .plate, .card.faint .name { opacity: 0.4; } /* didn't play here lately, or can't in a browser */
 .keys .card.faint:focus .plate, .keys .card.faint:focus .name { opacity: 0.75; }
 .card.more .plate { background: var(--deep); box-shadow: inset 0 1px 0 var(--lit), inset 0 0 0 1px var(--hair); flex-direction: column; gap: 0.1rem; color: var(--cotton); font-weight: 600; }
@@ -467,3 +477,92 @@ p.prose { padding-bottom: 0.2rem; }
   .screen.arrive, .card.fav.just .heart { animation: none; }
 }
 html[data-motion="less"] .screen.arrive, html[data-motion="less"] .card.fav.just .heart { animation: none; }
+
+/* ------------------------------------------------------------------ guide */
+
+/* The grid scrolls both ways inside the screen; the channels stay on the left and the hours on top. */
+.screen[data-screen="guide"] { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.g-about { flex: none; padding: 0.1rem var(--edge) 0.5rem var(--start); height: 6.6rem; overflow: hidden; }
+.g-about .meta { display: flex; gap: 1rem; align-items: baseline; margin: 0.15rem 0; }
+.g-about p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 46rem; }
+.faint-text { color: var(--dusk); }
+.g-bar-top { flex: none; display: flex; align-items: flex-start; }
+.g-pills { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-top: 0.3rem; }
+.g-pills::-webkit-scrollbar { display: none; }
+.g-pills .pill { flex: none; }
+.g-shifts { flex: none; display: flex; gap: 0.4rem; padding: 0.3rem var(--edge) 0 0.8rem; }
+.g-shift { width: 2.5rem; height: 2.5rem; font-size: 1.4rem; line-height: 1; justify-content: center; }
+.g-scroll { --g-name: 13; --g-minute: 0.3375; --g-line: 3.75; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin-left: var(--start); outline: none; scrollbar-width: none; position: relative; }
+.g-scroll::-webkit-scrollbar { display: none; }
+.g-body { position: relative; padding-bottom: 2.5rem; min-height: 100%; }
+.g-top { position: sticky; top: 0; z-index: 3; height: 1.7rem; background: var(--night); }
+.g-corner { position: sticky; left: 0; z-index: 1; width: calc(var(--g-name) * 1rem); height: 100%; background: var(--night); }
+.g-hours { position: absolute; inset: 0 0 0 calc(var(--g-name) * 1rem); }
+.g-hours span { position: absolute; top: 0.2rem; padding-left: 0.25rem; font-size: 0.75rem; color: var(--mist); white-space: nowrap; }
+.g-row { height: calc(var(--g-line) * 1rem); padding-bottom: 0.25rem; display: flex; }
+.g-ch { position: sticky; left: 0; z-index: 2; flex: none; width: calc(var(--g-name) * 1rem); height: 100%; padding: 0 0.6rem 0 0.13rem; display: flex; align-items: center; gap: 0.65rem; background: var(--night); text-align: left; font-size: 0.8125rem; font-weight: 500; line-height: 1.25; color: var(--mist); }
+.g-ch .plate { flex: none; width: 4.3rem; border-radius: 0.5rem; }
+.g-ch .plate.initials { font-size: 1rem; }
+.g-ch > span:last-child { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.g-ch:hover, .g-row.here .g-ch { color: var(--cotton); }
+.g-row.here .plate { box-shadow: 0 0 0 0.125rem var(--cotton); }
+.g-strip { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.g-cell { position: absolute; top: 0; bottom: 0; border-radius: 0.5rem; background: var(--reed); box-shadow: inset 0 1px 0 var(--lit); overflow: hidden; text-align: left; }
+.g-cell.live { background: linear-gradient(90deg, rgba(232, 188, 94, 0.13) var(--gone, 0%), transparent var(--gone, 0%)), var(--reed-hi); }
+.g-in { position: absolute; inset: 0; padding: 0 0.65rem; display: flex; flex-direction: column; justify-content: center; }
+.g-in b, .g-in small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-in b { font-size: 0.8125rem; font-weight: 500; }
+.g-in small { font-size: 0.75rem; color: var(--dusk); }
+.g-cell:hover { background-color: var(--reed-hi); }
+.g-cell.belled::after { content: ""; position: absolute; right: 0.4rem; top: 0.4rem; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--gold); }
+.g-cell.sel { background: var(--gold); color: var(--ink); box-shadow: none; }
+.g-cell.sel small { color: var(--ink); }
+.g-cell.sel.belled::after { background: var(--ink); }
+.g-line { position: absolute; top: 1.7rem; bottom: 0; width: 2px; margin-left: -1px; z-index: 1; background: var(--gold); opacity: 0.85; pointer-events: none; }
+.g-veil { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.45); }
+.g-card { width: min(34rem, 100%); padding: 1.1rem 1.25rem 1.3rem; border-radius: 1.4rem 1.4rem 0 0; background: var(--deep); box-shadow: inset 0 0 0 1px var(--hair); animation: arrive var(--base) var(--settle) both; }
+.g-card-head { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.7rem; }
+.g-card-head > div { flex: 1; min-width: 0; font-size: 0.8125rem; font-weight: 500; }
+.g-card-head > div > span { display: block; }
+.g-card-head .plate { flex: none; width: 4rem; border-radius: 0.5rem; }
+.g-card-head .plate.initials { font-size: 1rem; }
+.g-shut { width: 2.3rem; height: 2.3rem; font-size: 1.3rem; line-height: 1; justify-content: center; }
+.g-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 0.3rem; }
+.g-card .line { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
+.g-card .pill:focus-visible, .g-shut:focus-visible { outline: 0.19rem solid var(--gold); outline-offset: 0.12rem; }
+@media (min-width: 900px) { .g-veil { align-items: center; } .g-card { border-radius: 1.4rem; } .screen[data-screen="guide"] .screen-head { display: none; } .g-about { padding-top: 1.7rem; height: 8.3rem; } }
+@media (max-width: 899px) {
+  .g-about, .g-shifts { display: none; }
+  .g-scroll { --g-name: 5.4; --g-minute: 0.2375; --g-line: 3.85; margin-left: 0.75rem; }
+  .g-ch { padding-right: 0.5rem; } .g-ch > span:last-child { display: none; } .g-ch .plate { width: 100%; }
+}
+
+/* --------------------------------------------------------------- PIN, forms */
+
+.notice.pin { padding-top: 2rem; }
+.notice p.bad, .prose p.bad { color: var(--coral); }
+.pin-dots { display: flex; gap: 1rem; margin: 0.8rem 0; }
+.pin-dots i { width: 0.9rem; height: 0.9rem; border-radius: 50%; background: var(--reed-hi); }
+.pin-dots i.on { background: var(--gold); }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 5.25rem); gap: 0.6rem; }
+.key { height: 3.4rem; border-radius: 0.75rem; background: var(--reed); font-size: 1.35rem; font-weight: 600; text-align: center; }
+.key:nth-child(10), .key:nth-child(12) { font-size: 0.875rem; font-weight: 500; }
+.key:hover { background: var(--reed-hi); }
+.keys .key:focus { background: var(--gold); color: var(--ink); --lift: 1.06; transform: scale(var(--lift)); }
+.form .field { display: block; width: 100%; margin-top: 0.6rem; padding: 0.85rem 1rem; border: 0; border-radius: 0.75rem; background: var(--reed); color: var(--cotton); font: inherit; caret-color: var(--gold); outline: none; resize: vertical; }
+.form .field::placeholder { color: var(--dusk); }
+.form .field:focus { box-shadow: 0 0 0 0.125rem var(--gold); }
+.form .bad:empty { display: none; }
+
+/* A reminder whose moment has come, over whatever is showing. */
+.due { position: fixed; z-index: 60; top: max(0.8rem, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(38rem, calc(100vw - 1.5rem)); display: flex; align-items: center; gap: 1rem; padding: 0.7rem 0.8rem 0.7rem 1.1rem; border-radius: 1.1rem; background: var(--deep); box-shadow: inset 0 0 0 1px var(--gold); animation: drop var(--base) var(--settle) both; }
+.due > div:first-child { min-width: 0; } .due b, .due small { display: block; } .due b { font-weight: 600; } .due small { color: var(--mist); font-size: 0.75rem; }
+.due .line { display: flex; gap: 0.5rem; flex: none; } .due .gold { flex: none; font-size: 0.8125rem; font-weight: 500; }
+@keyframes drop { from { opacity: 0; transform: translate(-50%, -0.8rem); } }
+@media (prefers-reduced-motion: reduce) { .due, .g-card { animation: none; } }
+
+/* Malayalam letters are wider and reach higher and lower than Latin ones. */
+html[lang="ml"] .tab { font-size: 0.6875rem; }
+html[lang="ml"] .display { font-size: 1.75rem; line-height: 1.35; }
+html[lang="ml"] .heading { font-size: 1.3rem; line-height: 1.35; }
+@media (max-width: 899px) { html[lang="ml"] .tab { font-size: 0.625rem; } html[lang="ml"] .screen-head .display { font-size: 1.35rem; } }

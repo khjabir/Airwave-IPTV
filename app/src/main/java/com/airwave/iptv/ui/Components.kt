@@ -76,7 +76,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.derivedStateOf
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.tr
 
 @Composable
 fun Txt(
@@ -287,6 +289,15 @@ fun ChannelCard(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
+        // What is on, where a guide knows. Each card follows its own line only, so a new programme redraws one card.
+        val onAir = LocalOnAir.current
+        val id = channel.id
+        val programme by remember(onAir, id) { derivedStateOf { onAir.titles.value[id] } }
+        val keepsRoom = remember(onAir, id) { onAir.expects(id) }
+        val title = programme
+        if (title != null || keepsRoom) {
+            Txt(title ?: " ", style = Type.small, color = if (press.focused) Palette.Kasavu else Palette.Dusk, maxLines = 1, modifier = Modifier.padding(horizontal = 2.dp))
+        }
     }
 }
 
@@ -296,7 +307,7 @@ fun SeeAllCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val press = remember { PressState() }
     val scale = focusScale(press)
     val lit = focusGlow(press)
-    Column(modifier.zIndex(if (press.focused) 1f else 0f).pressable(press, label = "See all $count", onClick = onClick)) {
+    Column(modifier.zIndex(if (press.focused) 1f else 0f).pressable(press, label = tr("See all {0}", count), onClick = onClick)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -307,7 +318,7 @@ fun SeeAllCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt("See all", style = Type.button, color = if (press.focused) Palette.Kasavu else Palette.Cotton)
+                Txt(tr("See all"), style = Type.button, color = if (press.focused) Palette.Kasavu else Palette.Cotton)
                 Txt(formatCount(count), style = Type.small, color = Palette.Mist)
             }
         }
@@ -326,7 +337,7 @@ fun GroupTile(title: String, count: Int, badge: String?, onClick: () -> Unit, mo
         modifier
             .zIndex(if (press.focused) 1f else 0f)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .pressable(press, label = "$title, $count channels", onClick = onClick)
+            .pressable(press, label = "$title, ${formatCount(count)}", onClick = onClick)
             .focusRing(lit, rest = if (Palette.tones.edge == null) Palette.Hairline else Color.Transparent)
             .surface(PlateShape, if (press.focused) Palette.ReedHi else Palette.Reed)
             .height(64.dp)
@@ -448,4 +459,3 @@ fun Notice(title: String, body: String, modifier: Modifier = Modifier, action: (
     }
 }
 
-fun formatCount(n: Int): String = if (n == 1) "1 channel" else "%,d channels".format(n)

@@ -5,11 +5,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Your signing key stays out of the repository: its details are read from keystore.properties,
-// which git ignores (see keystore.properties.example). Without that file, release builds are
+// Your signing key stays out of the repository: its details are read from signing/signing.properties,
+// a folder git ignores (see docs/signing.properties.example). Without that file, release builds are
 // signed with the debug key so the project still builds straight after cloning.
 val signing = Properties().apply {
-    val file = rootProject.file("keystore.properties")
+    val file = rootProject.file("signing/signing.properties")
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
@@ -21,6 +21,8 @@ val withCast = (providers.gradleProperty("airwave.cast").orNull ?: "true").toBoo
 android {
     namespace = "com.airwave.iptv"
     sourceSets["main"].kotlin.srcDir(if (withCast) "src/cast/java" else "src/nocast/java")
+    // The translations are shared with the web app: web/tv/lang/ml.json becomes the asset ml.json.
+    sourceSets["main"].assets.srcDir("../web/tv/lang")
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -29,8 +31,8 @@ android {
         applicationId = "com.airwave.iptv"
         minSdk = 24
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "2.0"
     }
     buildFeatures { compose = true }
 
@@ -58,7 +60,7 @@ android {
             all { test ->
                 test.maxHeapSize = "2g"
                 // Optional: -Piptv.data=/folder/with/index.m3u etc. runs the catalogue tests against a real download.
-                listOf("iptv.data", "iptv.logos", "iptv.live", "robolectric.dependency.repo.url").forEach { key ->
+                listOf("iptv.data", "iptv.logos", "iptv.live", "iptv.guide", "robolectric.dependency.repo.url").forEach { key ->
                     providers.gradleProperty(key).orNull?.let { test.systemProperty(key, it) }
                 }
                 test.systemProperty("roborazzi.test.record", "true")

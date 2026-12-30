@@ -9,14 +9,15 @@ app/build/
 .DS_Store
 
 # signing keys and their passwords never go in the repository
+/signing/
 keystore.properties
 *.keystore
 *.jks
 
-# built apps are published as releases, not committed
+# built apps are published as releases (scripts/release.sh)
 *.apk
 *.aab
-# ...except a release build placed in the project folder for the website's download button
+# ...except the newest one, placed in the project folder for the website's download button
 !/AirwaveIPTV-*.apk
 
 # the assembled website (node scripts/build-web.mjs); Vercel builds its own

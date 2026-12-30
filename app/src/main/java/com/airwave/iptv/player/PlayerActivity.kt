@@ -1,5 +1,6 @@
 package com.airwave.iptv.player
 
+import com.airwave.iptv.data.tr
 import com.airwave.iptv.R
 import com.airwave.iptv.ui.leaving
 import com.airwave.iptv.ui.arriveWith
@@ -23,9 +24,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.airwave.iptv.PlayQueue
+import com.airwave.iptv.data.Checker
 import com.airwave.iptv.data.Leave
 import com.airwave.iptv.data.UserStore
 import com.airwave.iptv.ui.AirwaveTheme
+import com.airwave.iptv.ui.dueTakes
 import com.airwave.iptv.ui.isTelevision
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
@@ -65,7 +68,7 @@ class PlayerActivity : ComponentActivity() {
         s.onSleep = ::finish
         s.onStopRequested = ::finish
         s.onRemoteGone = {
-            Toast.makeText(this, "Casting ended", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Casting ended"), Toast.LENGTH_SHORT).show()
             finish()
         }
         session = s
@@ -89,6 +92,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val s = session ?: return
+        Checker.rest() // the connection belongs to the picture now
         soundOnce = false
         s.start()
         s.toBackground(false)
@@ -130,6 +134,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dueTakes(this, event)) return true
         if (session?.onKey(event) == true) return true
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_MEDIA_STOP) {

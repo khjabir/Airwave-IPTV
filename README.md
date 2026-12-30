@@ -43,7 +43,7 @@
 
 ## What it does
 
-- **Every channel in the iptv-org list**, more than 13,000 at the time of writing, organised by
+- **Every channel in the iptv-org list**, about 13,000 at the time of writing, organised by
   category, language and country, with search.
 - **Your language and country first.** Home opens on one language, then one country, then the
   world. It starts as Malayalam and India; Settings changes both. Movies, music and entertainment
@@ -58,16 +58,28 @@
   lettering turned light, one drawn on white paper loses the paper, and colours stay as the
   channel chose them.
 - **Hide what you don't watch.** Whole categories in Settings, a single channel from the player.
+  The adult category can be put behind a PIN.
   A channel that failed to play on your device is drawn faint for three days, or left out if you
   prefer.
 - **Follows the list by itself.** When iptv-org adds, repairs or removes a link, the app picks it
   up within hours. No rebuild, no manual playlist import.
 - **Looks for a newer link before giving up.** When none of a channel's links plays, the latest
   list is fetched there and then, and a link that was not tried yet plays by itself.
-- **Shows what is on.** While a channel plays, its name comes with the programme on now and the one
-  after it, and Options lists the hours ahead. The listings come from public programme guides,
-  which know the better-known channels: about one channel in ten, most of the main Malayalam ones
-  among them. A channel no guide knows simply shows nothing. See [Programme guide](#programme-guide).
+- **Shows what is on, before you press anything.** The programme on now stands under each channel,
+  and the Guide page is a full TV guide: channels against the clock, for the next 24 hours. On a TV
+  the arrows walk through it; OK plays what is on, or sets a reminder for what comes later. The
+  listings come from public programme guides, which know the better-known channels: about one
+  channel in ten, most of the main Malayalam ones among them. A channel no guide knows simply
+  shows nothing. See [Programme guide](#programme-guide).
+- **Tries channels before you do.** On Wi-Fi, while the menus are in front, the channels you are
+  likely to pick are asked from your own connection, and any that don't answer are drawn faint.
+- **Your own playlists.** Add the link of any M3U playlist and its channels get a row, groups and
+  search of their own, next to the public list.
+- **Set up once.** Favourites, playlists and the rest go from the phone to the TV over your home
+  Wi-Fi, with four digits instead of an account. A playlist's link can be sent from any phone's
+  browser, which beats typing it with a remote.
+- **In Malayalam too.** The menus follow the device's language, or the one chosen in Settings. A
+  new language is one file: see [Add a language](#add-a-language).
 - **Picks the best link.** Channels often have several stream addresses. The app checks them just
   before playing, starts with the sharpest one that answers, and falls back to the next if it stops.
 - **A real TV interface.** Side menu, rows that remember where you were, a letter grid for search
@@ -96,19 +108,24 @@
 
 **Television**
 
-| Home | Browse | Search |
-|---|---|---|
-| ![Home on a TV](docs/screenshots/tv-home.png) | ![Browse on a TV](docs/screenshots/tv-browse.png) | ![Search on a TV](docs/screenshots/tv-search.png) |
+| Home | Guide |
+|---|---|
+| ![Home on a TV](docs/screenshots/tv-home.png) | ![The TV guide](docs/screenshots/tv-guide.png) |
+
+| Browse | Search |
+|---|---|
+| ![Browse on a TV](docs/screenshots/tv-browse.png) | ![Search on a TV](docs/screenshots/tv-search.png) |
 
 **Phone**
 
 <p>
   <img src="docs/screenshots/phone-home.png" width="230" alt="Home on a phone">
+  <img src="docs/screenshots/phone-guide.png" width="230" alt="The guide on a phone">
   <img src="docs/screenshots/phone-browse.png" width="230" alt="Browse by language on a phone">
   <img src="docs/screenshots/phone-search.png" width="230" alt="Search on a phone">
 </p>
 
-Channel logos are loaded from the list while the app runs and are left out of these pictures.
+Channel logos are loaded from the list while the app runs; most are left out of these pictures.
 
 ## Install
 
@@ -167,29 +184,40 @@ If you fork the project, change the one line in `web/assets/config.js` that name
 repository, so the links, the download button and the nightly stream check point at your fork,
 and the `repo` line in `app/src/main/res/values/strings.xml` so the app looks for its updates there.
 
-The nightly stream check runs on GitHub, not on Vercel: it starts by itself once the repository
-has Actions enabled (Settings, Actions, General, "Allow all actions"; and under "Workflow
-permissions", "Read and write permissions"). Run it once by hand from the Actions tab to get the
-first result. The web app works the same without it; it just can't warn about dead channels ahead
+The nightly stream check runs on GitHub, not on Vercel, and is off until you switch it on. GitHub
+runs only what lies in `.github/workflows`, so copy it there, commit and push:
+
+```
+mkdir -p .github/workflows && cp scripts/workflows/stream-check.yml .github/workflows/
+```
+
+Then allow it to save its result: on GitHub, Settings, Actions, General, "Workflow permissions",
+"Read and write permissions". Run it once by hand from the Actions tab to get the first result. The web app works the same without it; it just can't warn about dead channels ahead
 of time.
 
 ### Publishing a new Android build
 
+Raise `versionCode` and `versionName` in `app/build.gradle.kts`, then:
+
+```
+scripts/release.sh                                                   # builds, signs and checks AirwaveIPTV-2.1.apk
+gh release create v2.1 AirwaveIPTV-2.1.apk --title "Airwave IPTV 2.1"  # or attach the file on GitHub's Releases page
+```
+
 The **Download for Android** button finds the newest build by itself. Either of these works:
 
-- **GitHub release (recommended).** Create a release tagged like `v1.2` and attach the APK. The
-  website asks GitHub for the latest release when the page opens, so the button changes without a
-  new deploy.
-- **A file in the repository.** Put `AirwaveIPTV-1.2.apk` in the project folder and push. The
+- **GitHub release (recommended).** A release tagged like `v2.1` with the APK attached. The website
+  asks GitHub for the latest release when the page opens, so the button changes without a new
+  deploy, and the repository stays small.
+- **A file in the repository.** Put `AirwaveIPTV-2.1.apk` in the project folder and push. The
   build copies the highest-numbered `AirwaveIPTV-*.apk` into the site, along with its size and
-  SHA-256 checksum.
+  SHA-256 checksum. Keep only the newest one: git remembers every file ever pushed.
 
 When both exist, the higher version wins. With neither, the button leads to the Releases page.
 
 The installed app looks in the same two places once a day and offers the newer build to people
-who already have it. Raise `versionCode` and `versionName` in `app/build.gradle.kts` for every
-build you publish, name the file after the version, and sign it with the same key as before:
-Android will not install an update signed with a different one.
+who already have it. Android installs it only when it is signed with the key it knows: see
+[Signing](#signing).
 
 ### Run it locally
 
@@ -227,17 +255,24 @@ language and country. In the browser, `?` lists every key.
 
 | Setting | What it does |
 |---|---|
-| Check for changes now | Asks iptv-org for the list again, without waiting for the next check |
 | Look | Pure black, Glass or Backwater. Each is tried on as you choose it |
 | Animations | On, or fewer: screens and the highlight then change at once. The device's own "remove animations" setting is respected either way |
-| Show what's on | The programme guide: what is on now and next while a channel plays. Off, no guide is downloaded or asked |
+| Menu language | English, Malayalam, or whichever the device uses |
 | Language on top, Country | What Home opens on. Either can be "None" |
+| Open on the last channel | Starts playing what was watched last instead of opening on Home |
+| Add a playlist | The link of an M3U playlist of your own. Each one added has a line here to read it again or remove it |
+| Copy to another device, Copy from another device | Moves favourites, playlists, hidden channels, look and language. See [Copying your setup](#copying-your-setup) |
+| Show what's on | The programme guide: under the channels, on the Guide page and in the player. Off, no guide is downloaded or asked |
+| Reminders | The ones that are set. Pressing one takes it back |
+| Try channels in the background | On Wi-Fi, asks the likeliest channels whether they answer. "Try them now" does it on any network and shows the count |
 | Categories | Hides whole categories from every list, the Adult category included |
 | Hidden channels | Brings back channels you hid from the player's Options |
 | Hide them instead | Leaves out channels that didn't play, instead of drawing them faint. Favourites always stay |
 | Forget them | Clears the memory of what didn't play |
+| PIN for the adult category | Four digits, asked for before the category opens and before it can be brought back from hiding |
 | Clear the list | Empties "Watch again" |
 | When you leave (phones) | Small window, keep the sound, or stop: what happens on Home or when the screen goes off |
+| Check for changes now | Asks iptv-org for the list again, without waiting for the next check |
 | Version (Android) | Shows the installed version and looks for a newer one |
 
 Favourites has "Change the order": pick a channel up, move it, put it down.
@@ -250,9 +285,34 @@ never appear on Home, in All channels, in search, in language or country lists, 
 Watch again, on the TV home screen or in voice results. Hiding the category in Settings removes it
 altogether.
 
+With a PIN set, the category opens only with its four digits, asks for them again each time it is
+left, and needs them to come back from hiding. After five wrong tries there is a wait, and a longer
+one after each further try. The PIN keeps children out; it is not a safe. Whoever can clear the
+app's data in Android's settings (or the site's data in a browser) removes it, and the favourites
+with it.
+
+Groups in your own playlists whose names say so ("XXX", "18+", "Adults") go to this category too.
+
 The iptv-org playlist itself carries very few such channels, so the category is small. Channels
 added through `extra_channels.json` with the category `XXX`, or listed under `"adult"` there, are
 treated the same way.
+
+### Copying your setup
+
+On the TV, open Settings, **Copy from another device**: it shows an address, a QR code and four
+digits. Then either
+
+- on a phone with the Airwave app, open Settings, **Copy to another device**, pick the TV and type
+  the digits: favourites, playlists, hidden channels, the look and the language come over, or
+- on any phone, point the camera at the code (or open the address in a browser) and paste a
+  playlist's link, or a setup copied from the web app.
+
+It goes straight from one device to the other over your home network. The TV listens only while that
+page is open and only to someone who knows the digits, which change after five wrong tries. The
+connection is plain http, as home devices have no certificates, so do this on a network you trust.
+What you already have on the receiving device is kept. The PIN and what you watched are never sent.
+Between two browsers, Settings in the web app makes a link that carries the setup; the part with your
+choices stays in the browser and is sent to no server.
 
 ### While watching
 
@@ -352,12 +412,14 @@ then Broadcast Atlas) until one knows what is on. Names are compared without cas
 "(1080p)", and "HD", "SD" and "TV" are ignored when nothing matches as written, so "Asianet Movies"
 finds "Asianet Movies HD". A name match is only made inside the guide's own country.
 
-- **Android** downloads a guide file the first time a channel it could cover is played (one to five
-  megabytes), keeps what it read on the device, and asks again after three hours; an unchanged
-  file is not downloaded twice. Which channels you watch never leaves the device.
+- **Android** reads the guides for the home country and Broadcast Atlas when the app is open on
+  Wi-Fi (one to three megabytes), keeps what it read on the device, and asks again after three
+  hours; an unchanged file is not downloaded twice. On mobile data it uses what it has until you
+  open the Guide page. The American guide is fetched only for American channels. Which channels you
+  watch never leaves the device.
 - **The web app** reads the India guide the same way, in a worker so the picture never waits for
-  it. Broadcast Atlas does not let web pages read its file, so there the page asks its schedule
-  service about the one channel you opened, once, a moment after you settle on it. That tells
+  it, and fills the cards and the Guide page from it. Broadcast Atlas does not let web pages read
+  its file, so for other channels the page asks its schedule service about the one channel you opened, once, a moment after you settle on it. That tells
   Broadcast Atlas which channel was opened; the Android app tells nobody.
 - Channels you only flick past are never asked about.
 
@@ -370,6 +432,11 @@ time, so it runs dry at midnight in India until its next update: a minute past m
 count was 1,172 channels, with 52 Indian and 2 Malayalam ones (those Broadcast Atlas also knows).
 When no guide has a channel, the app shows its name as it always did.
 
+**Reminders** ring a minute before the programme starts. On an Android phone that is a notification,
+with the app open or closed. Most TVs don't show notifications, so there the reminder is a strip
+across the app and works while Airwave is open; OK switches over. In a browser it works while the
+page is open.
+
 To depend on none of them, make your own guide with
 [iptv-org/epg](https://github.com/iptv-org/epg) (it reads the public listings of Tata Play, Airtel,
 Dish TV and some two hundred other sources into one XMLTV file), put the file where the app can
@@ -377,14 +444,30 @@ fetch it, and give its address in `guide_url` (`app/src/main/res/values/strings.
 `GUIDE_URL` (`web/assets/config.js`). A web page can only read it from a host that allows that;
 GitHub's raw files do.
 
-Three more things reach outside the device, all optional:
+### Trying channels early
+
+Whether a link works depends on where you are: some answer only in their own country, some not on
+every network. No list can know that, so the app finds out from your own connection. While the
+menus are in front and the network is not metered, it asks the channels you are likeliest to pick
+(favourites, what you watched lately, the first dozen of each Home row; at most 220) for their
+playlists, a few kilobytes each and never video, six at a time, and stops the moment something
+plays. A channel whose every link refuses is drawn faint for a day; one that answers again is not
+asked for six hours. A slow answer counts for nothing either way, and when nothing answers at all
+the app takes it that the network is down and marks nobody. The broadcasters' servers see these
+requests as they would see you opening the channel; "Try channels in the background" switches it off.
+Adult channels are never asked.
+
+Four more things reach outside the device, all optional:
 
 - **New versions (Android).** Once a day the app reads the top folder of this repository on GitHub
   and its latest release, looking for an `AirwaveIPTV-x.y.apk` newer than the one installed. If
   there is one, it offers to download it and hands it to Android's installer, which asks again
   before installing and refuses a file signed with a different key.
+- **Your own playlists.** Each is fetched from the address you gave, when you add it and every few
+  hours after that.
 - **Nightly stream check (web).** A scheduled GitHub Action,
-  [`stream-check.yml`](.github/workflows/stream-check.yml), asks each channel whether it answers
+  [`stream-check.yml`](scripts/workflows/stream-check.yml), once you have switched it on (see
+  [Deploy on Vercel](#deploy-on-vercel)), asks each channel whether it answers
   and whether it lets web pages play it, and publishes the answer as `health.json` on a branch of
   its own, `stream-health`. The web app reads it and draws those channels faint before anyone taps
   them. A channel is reported only after failing two nights running, and "not from here" answers
@@ -495,6 +578,16 @@ because YouTube allows playback only in its own player.
 To change these without rebuilding, host the file somewhere public and put its raw address in
 `EXTRAS_URL` in `data/Repo.kt`. The app then follows it the same way it follows the iptv-org lists.
 
+### Add a language
+
+The menus are written in English and translated by one file per language, shared by the Android app
+and the web app: `web/tv/lang/ml.json` for Malayalam. It lists each English sentence next to its
+translation; `{0}` and `{1}` stand for numbers and names. To add a language, copy that file to
+`web/tv/lang/<code>.json`, translate the right-hand side, and add the code and the language's own
+name to `TONGUES` in `data/Words.kt` and `web/tv/words.js`. A sentence that is missing stays in
+English, so it can be done bit by bit. Names of languages and countries come from the device.
+Corrections to the Malayalam are welcome.
+
 ### Change the rest
 
 | To change | Edit |
@@ -532,20 +625,35 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
 ### Signing
 
-Android installs an update over an existing app only when both are signed with the same key, so
-use one key for every release you hand out.
+Android installs an update over an existing app only when it is signed with a key it accepts, so use
+one key for every release you hand out.
 
-1. Create a key once:
+1. Create a key once, in the `signing` folder, which git ignores:
 
    ```
-   keytool -genkeypair -keystore my-release.keystore -alias airwave -keyalg RSA -keysize 2048 -validity 18250
+   mkdir -p signing
+   keytool -genkeypair -keystore signing/my.keystore -alias airwave -keyalg RSA -keysize 4096 -validity 18250
    ```
 
-2. Copy `keystore.properties.example` to `keystore.properties` and fill in the key's details.
+2. Copy `docs/signing.properties.example` to `signing/signing.properties` and fill in the key's details.
+3. Keep a copy of the `signing` folder somewhere safe. Without it no update can be made for an app
+   that people have already installed.
 
-Both the key and `keystore.properties` are ignored by git and must stay out of the repository.
-Without them the build still works and signs with the debug key, which is fine for trying the app
+`scripts/release.sh` builds the APK, signs it, checks it and puts it in the project folder. Without a
+`signing` folder the build still works and signs with the debug key, which is fine for trying the app
 but not for releases.
+
+**The key changed in version 2.0.** Up to 1.9 this project's builds were signed with a key that had
+been published in this repository by mistake, so anyone could have made a file that Android took for an
+update of Airwave. Since 2.0 there is a new key, and the APK carries a note signed by the old one that
+says the new one takes over. Android 9 and later read that note: 2.0 installs over 1.9 like any update,
+nothing is lost, and from then on a file signed with the old key alone is refused. Android 7 and 8 do
+not know such notes and go on accepting the old key, so on those install only files from this page.
+The new key's certificate has the SHA-256 fingerprint
+
+```
+1c8373472c5c44a77bbc7b6e1d9db91739862f60c4990280bd603e64824c3ba2
+```
 
 ## Tests
 
@@ -569,7 +677,7 @@ The live switch also asks the real programme guides about every channel and prin
 cover. The guide's rules live twice, in `data/Guide.kt` and `web/tv/guide.js`; both are held to the
 same examples in `app/src/test/resources/fixture/guide.json`, so the two cannot drift apart.
 
-The web app's catalogue, guide and logo rules and the nightly stream check have their own tests,
+The web app's rules (catalogue, guide, logos, playlists, PIN and the rest) and the nightly stream check have their own tests,
 which need only Node:
 
 ```
@@ -592,11 +700,17 @@ app/src/main/
     MainActivity.kt              tabs: side menu on TV, bottom bar on phone
     GridActivity.kt              the full list behind "See all" and Browse, and the adult warning
     PlayQueue.kt                 the list the player zaps through
-    Links.kt                     requests from outside: home-screen cards, spoken channel names
+    Links.kt                     requests from outside: home-screen cards, spoken channel names, reminders
     TvHome.kt                    the Favourites row on the Android TV home screen
     data/
       Repo.kt                    downloads the lists and keeps them fresh
       Guide.kt                   the programme guide: reads the public guides, matches channels, says what is on now
+      Reminders.kt               programme reminders: the alarm, the notification
+      OwnLists.kt                playlists you add yourself
+      Checker.kt                 tries the likeliest channels in the background
+      Handover.kt                copying a setup from one device to another; Qr.kt draws the code
+      Pin.kt                     the PIN in front of the adult category
+      Words.kt                   the app's words in other languages
       M3uParser.kt               reads the playlists
       StreamsJson.kt             reads the backup-stream file
       CatalogBuilder.kt          merges them and decides what goes where
@@ -613,7 +727,12 @@ app/src/main/
       Logo.kt                    the tile a logo sits on, and its initials when it has none
       LogoDress.kt               how a logo is made to fit a dark tile (the same rules as web/tv/logo.js)
       Screens.kt                 Home, Browse, Favourites, Search
+      GuideScreen.kt             the TV guide: channels against the clock
       Settings.kt                Settings and its lists of choices
+      HandoverPages.kt           adding a playlist, and sending or receiving a setup
+      PinPad.kt                  choosing and asking for the PIN
+      DueStrip.kt                a reminder whose moment has come
+      Names.kt                   headings in the language in use
       UpdatePrompt.kt            the offer of a new version
       YouTube.kt                 hands a YouTube stream to the YouTube app
     player/
@@ -636,6 +755,10 @@ web/
     player.js                    playback, link choice, backup links, the look for a newer link, keys while watching
     logo.js, logo-worker.js      how a logo is made to fit a dark tile (as LogoDress.kt), done off the page's thread
     guide.js, guide-worker.js    the programme guide: reading guide files, matching channels, what is on now (as Guide.kt)
+    guideview.js                 the TV guide page (as GuideScreen.kt)
+    own.js, setup.js, pin.js,
+    checker.js, remind.js        the same as OwnLists, Handover, Pin, Checker and Reminders above
+    words.js, lang/ml.json       the translations, shared with the Android app
     sw.js, manifest.webmanifest  what makes it installable and usable offline
     vendor/hls.min.js            hls.js, for browsers that do not play HLS themselves
   test/                          tests for catalog.js, logo.js and the stream check
@@ -643,8 +766,9 @@ scripts/
   build-web.mjs                  assembles public/ for Vercel
   serve-web.mjs                  a local server for public/
   check-streams.mjs              the nightly stream check
-.github/workflows/
-  stream-check.yml               runs it every night and publishes health.json
+  workflows/stream-check.yml     runs it every night on GitHub, once copied to .github/workflows
+  release.sh                     builds, signs and checks the APK to publish
+signing/                         your keys. Not in the repository
 vercel.json                      tells Vercel how to build and serve the site
 ```
 
@@ -664,19 +788,18 @@ Android project at build time, so there is one copy of each.
 
 The app is young. It runs on Android phones, and the TV interface is covered by the automated
 tests above; reports from more TV models are welcome. Casting, the TV home-screen row, voice
-requests through an assistant and the in-app update are written against Android's documented
+requests through an assistant, reminders, copying a setup and the in-app update are written against Android's documented
 behaviour and tested as far as that goes without the hardware: reports from real devices are
 especially welcome there. The web app is newer still: it is tested
 in Chrome, and reports from Safari, Firefox and TV browsers are welcome.
 
 Not built yet, and good places to help:
 
-- A full programme grid: every channel against the clock, and "on now" under the cards in the lists.
-  The player already shows now, next and later for one channel (see [Programme guide](#programme-guide)).
 - "Continue watching" on the Android TV home screen, next to the Favourites row.
 - Casting to TVs that are not Chromecasts (DLNA).
 - RTMP and RTSP streams (a handful of channels in the list use them).
-- Menus in Malayalam and other languages.
+- Menus in more languages (see [Add a language](#add-a-language)).
+- Playlists that need more than a link: Xtream logins, and films and series with their own pages.
 
 ## Contributing
 

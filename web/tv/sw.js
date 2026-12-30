@@ -3,7 +3,7 @@
 const BUILD = "__BUILD__"; // stamped by scripts/build-web.mjs so every deploy replaces the old files
 const SHELL = `airwave-shell-${BUILD}`;
 const FILES = [
-  "/tv/", "/tv/app.css", "/tv/app.js", "/tv/catalog.js", "/tv/player.js", "/tv/logo.js", "/tv/logo-worker.js", "/tv/guide.js", "/tv/guide-worker.js", "/tv/vendor/hls.min.js",
+  "/tv/", "/tv/app.css", "/tv/app.js", "/tv/catalog.js", "/tv/player.js", "/tv/logo.js", "/tv/logo-worker.js", "/tv/guide.js", "/tv/guide-worker.js", "/tv/guideview.js", "/tv/checker.js", "/tv/remind.js", "/tv/pin.js", "/tv/own.js", "/tv/setup.js", "/tv/words.js", "/tv/lang/ml.json", "/tv/vendor/hls.min.js",
   "/tv/manifest.webmanifest", "/tv/extra_channels.json",
   "/assets/fonts/anek_regular.ttf", "/assets/fonts/anek_medium.ttf", "/assets/fonts/anek_semibold.ttf", "/assets/fonts/anek_display.ttf",
   "/assets/config.js", "/assets/icons/mark.png", "/assets/icons/favicon.png", "/assets/icons/icon-192.png",
@@ -39,4 +39,16 @@ self.addEventListener("fetch", (event) => {
       })
       .catch(() => caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match("/tv/"))),
   );
+});
+
+// A reminder was pressed: the page that is open goes to the channel, or a new one opens on it.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "/tv/", self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (open) => {
+    const page = open.find((c) => new URL(c.url).pathname.startsWith("/tv"));
+    if (!page) return self.clients.openWindow(url);
+    await page.focus();
+    return page.navigate(url).catch(() => null);
+  }));
 });

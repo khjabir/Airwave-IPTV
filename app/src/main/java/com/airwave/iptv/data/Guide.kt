@@ -3,6 +3,8 @@ package com.airwave.iptv.data
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -261,6 +263,9 @@ object Guide {
         /** Our id -> the guide ids that may stand for it. */
         private val choices = LinkedHashMap<String, List<String>>()
         private val ourIds = HashMap<String, MutableList<String>>()
+        /** The same show, category and summary come back all day: one copy of each is enough. */
+        private val said = HashMap<String, String>()
+        private fun once(text: String): String = if (text.isEmpty()) "" else said.getOrPut(text) { text }
 
         private fun add(map: HashMap<String, MutableList<String>>, key: String, value: String) {
             if (key.isEmpty()) return
@@ -319,7 +324,7 @@ object Guide {
             if (to <= from || to <= now - BEHIND_MS || from >= now + AHEAD_MS) return
             val title = child(el, "title")
             if (title.isEmpty()) return
-            kept += Programme(from, to, title, child(el, "sub-title"), clip(child(el, "desc")), child(el, "category"))
+            kept += Programme(from, to, once(title), once(child(el, "sub-title")), once(clip(child(el, "desc"))), once(child(el, "category")))
         }
 
         /** Our id -> its programmes in order. */
@@ -417,6 +422,8 @@ object Guide {
         var modified: String? = null
         var checked = 0L
         var tried = 0L
+        /** How many channels of the viewer's own playlists were looked for when [map] was read. */
+        var asked = 0
         var map: Map<String, List<Programme>>? = null
     }
 
@@ -429,22 +436,116 @@ object Guide {
     internal var fetcher: (url: String, etag: String?, modified: String?) -> Fetched = ::download
     internal var files: List<Source> = FILES
 
+    // -------------------------------------------- what is on, for every channel
+
+    /** Every channel some guide covers just now, with its programmes: what the cards and the guide page show. */
+    class Board(val schedules: Map<String, Schedule>, val at: Long)
+    private val _board = MutableStateFlow<Board?>(null)
+    val board: StateFlow<Board?> = _board
+    /** Channel id -> the title that is on now. Published anew each minute, and only when something changed. */
+    private val _titles = MutableStateFlow<Map<String, String>>(emptyMap())
+    val titles: StateFlow<Map<String, String>> = _titles
+    private val _filling = MutableStateFlow(false)
+    val filling: StateFlow<Boolean> = _filling
+    private val filler = Mutex()
+    /** Channels the guide covered when it was last read: their cards keep a line free from the first moment. */
+    @Volatile var expected: Set<String> = emptySet()
+        private set
+
+    /**
+     * Reads the guides for all channels at once. [mayDownload] is false on mobile data: then only
+     * what the device already holds is used. Costs nothing when what is held is still fresh.
+     */
+    suspend fun fill(mayDownload: Boolean) {
+        if (dir == null || !UserStore.guide.value) return
+        withContext(Dispatchers.IO) {
+            filler.withLock {
+                val all = channels()
+                if (all.isEmpty()) return@withLock
+                _filling.value = true
+                try {
+                    val out = HashMap<String, Schedule>()
+                    val now = clock()
+                    val home = UserStore.homeCountry
+                    val sources = (if (ownUrl.isEmpty()) emptyList() else listOf(ownSource())) + files.filter { it.country == null || it.country == home }
+                    for (source in sources) {
+                        val map = try { wholeFile(source, mayDownload) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: continue
+                        for (c in all) {
+                            if (source.country != null && c.guideCountry() != source.country) continue
+                            val list = map[c.id] ?: continue
+                            val on = onNow(list, now) ?: continue
+                            val had = out[c.id]
+                            // The same choice scheduleFor makes: the first guide that knows both now and next.
+                            if (had == null || (on.now != null && on.next != null && onNow(had.list, now).let { it?.now == null || it.next == null })) out[c.id] = Schedule(list, source.credit)
+                        }
+                        publish(out, now) // what is known already shows while the next guide is on its way
+                    }
+                    if (out.isNotEmpty() && out.keys != expected) {
+                        expected = out.keys.toSet()
+                        runCatching { File(dir, "covered.txt").writeText(expected.joinToString("\n")) }
+                    }
+                } finally {
+                    _filling.value = false
+                }
+            }
+        }
+    }
+
+    private fun publish(all: Map<String, Schedule>, now: Long) {
+        _board.value = Board(HashMap(all), now)
+        tick()
+    }
+
+    /** Works out again what is on now. Called each minute while the menus are in front. */
+    fun tick() {
+        val now = clock()
+        val out = HashMap<String, String>()
+        _board.value?.schedules?.forEach { (id, s) -> onNow(s.list, now)?.now?.let { out[id] = it.title } }
+        if (out != _titles.value) _titles.value = out
+    }
+
+    /** With the guide switched off nothing of it stays on the cards. */
+    fun clear() { _board.value = null; _titles.value = emptyMap() }
+
+    /** The country whose guide may speak for a channel. One from the viewer's own playlist rarely says where it is from: it is taken to be from home. */
+    private fun Channel.guideCountry() = country.ifEmpty { if (list != null) UserStore.homeCountry.orEmpty() else "" }
+
+    private suspend fun wholeFile(source: Source, mayDownload: Boolean): Map<String, List<Programme>>? {
+        val h = hold(source)
+        return h.lock.withLock {
+            if (!h.restored) { h.restored = true; runCatching { restore(source.key, h) } }
+            val age = clock() - h.checked
+            // Read again when old, and sooner when most of it has run out: a newer one may be there.
+            fun ranOut() = h.map!!.values.let { all -> val now = clock(); all.count { onNow(it, now) != null } * 2 < all.size }
+            if (mayDownload && (h.map == null || age > FRESH_MS || h.asked != askedOf(source) || (age > RECHECK_MS && ranOut()))) refresh(source, h)
+            h.map
+        }
+    }
+
+    private fun ownSource() = Source("own", ownUrl, null, names = true, credit = "your own guide")
+    private fun hold(source: Source) = synchronized(held) { held[source.key]?.takeIf { it.url == source.url } ?: Held(source.url).also { held[source.key] = it } }
+    /** The channels a guide is read for. When playlists of the viewer's own come or go, it has to be read again. */
+    private fun oursFor(source: Source) = channels().filter { source.country == null || it.guideCountry() == source.country }
+    private fun askedOf(source: Source) = oursFor(source).count { it.list != null }
+
     /** [own]: the address of your own XMLTV guide (res/values/strings.xml, guide_url), asked first and for every channel. */
     fun init(context: Context, own: String = "") {
         dir = File(context.cacheDir, "guide").apply { mkdirs() }
         ownUrl = own.trim()
+        expected = runCatching { File(dir, "covered.txt").readLines().toSet() }.getOrDefault(emptySet())
     }
 
     /** For tests: as if the app had just been started. */
     internal fun reset(directory: File?, own: String = "") {
         synchronized(held) { held.clear() }
+        _board.value = null; _titles.value = emptyMap(); expected = emptySet()
         dir = directory?.apply { mkdirs() }
         ownUrl = own
     }
 
     private fun sourcesFor(channel: Channel): List<Source> {
-        val list = files.filter { it.country == null || it.country == channel.country }
-        return if (ownUrl.isEmpty()) list else listOf(Source("own", ownUrl, null, names = true, credit = "your own guide")) + list
+        val list = files.filter { it.country == null || it.country == channel.guideCountry() }
+        return if (ownUrl.isEmpty()) list else listOf(ownSource()) + list
     }
 
     /**
@@ -477,7 +578,7 @@ object Guide {
     }
 
     private suspend fun fromFile(source: Source, channel: Channel): List<Programme>? {
-        val h = synchronized(held) { held[source.key]?.takeIf { it.url == source.url } ?: Held(source.url).also { held[source.key] = it } }
+        val h = hold(source)
         return h.lock.withLock {
             if (!h.restored) { h.restored = true; runCatching { restore(source.key, h) } }
             fun covers() = h.map?.get(channel.id)?.takeIf { onNow(it, clock()) != null }
@@ -490,10 +591,12 @@ object Guide {
 
     private fun refresh(source: Source, h: Held) {
         if (h.tried > h.checked && clock() - h.tried < RECHECK_MS / 2) return // it failed a moment ago
-        val ours = channels().filter { source.country == null || it.country == source.country }.map { it.id to it.name }
+        val theirs = oursFor(source)
+        val ours = theirs.map { it.id to it.name }
         if (ours.isEmpty()) return // the channel list itself is not here yet
+        val asked = theirs.count { it.list != null }
         h.tried = clock()
-        val have = h.map != null
+        val have = h.map != null && h.asked == asked
         fetcher(source.url, h.etag.takeIf { have }, h.modified.takeIf { have }).use { got ->
             when {
                 got.code == 304 && have -> h.checked = clock()
@@ -502,6 +605,7 @@ object Guide {
                     h.etag = got.etag
                     h.modified = got.modified
                     h.checked = clock()
+                    h.asked = asked
                 }
                 else -> return // the copy in hand, if any, goes on being used
             }
@@ -528,7 +632,7 @@ object Guide {
             for (p in list) rows.put(JSONArray().put(p.start).put(p.stop).put(p.title).put(p.sub).put(p.desc).put(p.category))
             channels.put(id, rows)
         }
-        val whole = JSONObject().put("url", h.url).put("etag", h.etag ?: JSONObject.NULL).put("modified", h.modified ?: JSONObject.NULL).put("checked", h.checked).put("map", channels)
+        val whole = JSONObject().put("url", h.url).put("etag", h.etag ?: JSONObject.NULL).put("modified", h.modified ?: JSONObject.NULL).put("checked", h.checked).put("asked", h.asked).put("map", channels)
         val tmp = File(folder, "$key.tmp")
         tmp.writeText(whole.toString())
         val file = File(folder, "$key.json")
@@ -542,13 +646,16 @@ object Guide {
         if (whole.optString("url") != h.url) return
         val channels = whole.getJSONObject("map")
         val map = HashMap<String, List<Programme>>(channels.length() * 2)
+        val said = HashMap<String, String>()
+        fun once(text: String) = if (text.isEmpty()) "" else said.getOrPut(text) { text }
         for (id in channels.keys()) {
             val rows = channels.getJSONArray(id)
-            map[id] = List(rows.length()) { i -> rows.getJSONArray(i).let { r -> Programme(r.getLong(0), r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5)) } }
+            map[id] = List(rows.length()) { i -> rows.getJSONArray(i).let { r -> Programme(r.getLong(0), r.getLong(1), once(r.getString(2)), once(r.getString(3)), once(r.getString(4)), once(r.getString(5))) } }
         }
         h.map = map
         h.etag = (whole.opt("etag") as? String)
         h.modified = (whole.opt("modified") as? String)
         h.checked = whole.optLong("checked")
+        h.asked = whole.optInt("asked")
     }
 }

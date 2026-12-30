@@ -1,5 +1,6 @@
 package com.airwave.iptv.player
 
+import com.airwave.iptv.data.tr
 import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
@@ -349,7 +350,7 @@ class PlayerSession(
                 if (remotePlayed) {
                     onRemoteGone?.invoke() // it was switched off or taken over: don't start blaring here
                 } else {
-                    say("Couldn't reach ${screen.name}")
+                    say(tr("Couldn't reach {0}", screen.name))
                     start()
                 }
             }
@@ -433,11 +434,11 @@ class PlayerSession(
         muted = !muted
         player?.volume = if (muted) 0f else 1f
         remote?.setMuted(muted)
-        say(if (muted) "Sound off" else "Sound on")
+        say(if (muted) tr("Sound off") else tr("Sound on"))
     }
 
     fun choose(value: Aspect) { aspect = value; rememberedAspect = value; activity++ }
-    fun cycleAspect() { choose(Aspect.entries[(aspect.ordinal + 1) % Aspect.entries.size]); say("Picture: ${aspect.title}") }
+    fun cycleAspect() { choose(Aspect.entries[(aspect.ordinal + 1) % Aspect.entries.size]); say(tr("Picture: {0}", tr(aspect.title))) }
 
     /** Back to the channel watched before this one. */
     fun recall() { previous?.let { select(it) } }
@@ -501,16 +502,16 @@ class PlayerSession(
     }
 
     private fun cycleSubtitles() {
-        if (subtitleTracks.isEmpty()) return say("This channel has no subtitles")
+        if (subtitleTracks.isEmpty()) return say(tr("This channel has no subtitles"))
         val next = when (val now = subtitle) { null -> 0; subtitleTracks.lastIndex -> null; else -> now + 1 }
         chooseSubtitle(next)
-        say(if (next == null) "Subtitles off" else "Subtitles: ${subtitleTracks[next].label}")
+        say(if (next == null) tr("Subtitles off") else tr("Subtitles: {0}", subtitleTracks[next].label))
     }
 
     private fun cycleAudio() {
-        if (audioTracks.size < 2) return say("This channel has one sound track")
+        if (audioTracks.size < 2) return say(tr("This channel has one sound track"))
         chooseAudio((audio + 1) % audioTracks.size)
-        say("Sound: ${audioTracks[audio].label}")
+        say(tr("Sound: {0}", audioTracks[audio].label))
     }
 
     /** Stops playback after [minutes], or cancels the timer with null. */
@@ -551,7 +552,7 @@ class PlayerSession(
         val n = typed.toIntOrNull()
         typed = ""
         if (n == null) return
-        if (n in 1..queue.size) select(n - 1) else say("No channel $n in this list")
+        if (n in 1..queue.size) select(n - 1) else say(tr("No channel {0} in this list", n))
     }
 
     fun say(text: String) {
@@ -569,8 +570,8 @@ class PlayerSession(
         val text = ArrayList<TrackChoice>()
         for (g in tracks.groups) when (g.type) {
             C.TRACK_TYPE_VIDEO -> for (i in 0 until g.length) if (g.isTrackSupported(i)) g.getTrackFormat(i).height.takeIf { it > 0 }?.let(heights::add)
-            C.TRACK_TYPE_AUDIO -> if (g.isSupported) sound += TrackChoice(labelOf(g, "Sound ${sound.size + 1}"), g)
-            C.TRACK_TYPE_TEXT -> if (g.isSupported) text += TrackChoice(labelOf(g, "Subtitles ${text.size + 1}"), g)
+            C.TRACK_TYPE_AUDIO -> if (g.isSupported) sound += TrackChoice(labelOf(g, tr("Sound {0}", sound.size + 1)), g)
+            C.TRACK_TYPE_TEXT -> if (g.isSupported) text += TrackChoice(labelOf(g, tr("Subtitles {0}", text.size + 1)), g)
         }
         qualities = heights.distinct().sortedDescending().takeIf { it.size > 1 } ?: emptyList()
         if (quality != null && quality !in qualities) quality = null
@@ -839,7 +840,7 @@ class PlayerSession(
             forcedHls = false
             playedOnce = false
             retriedAfterPlaying = false
-            say("Found a newer link")
+            say(tr("Found a newer link"))
             open()
         }
     }
@@ -855,7 +856,7 @@ class PlayerSession(
         val gone = channel
         UserStore.setChannelHidden(gone.id, true)
         closeMenu()
-        say("${gone.name} is hidden")
+        say(tr("{0} is hidden", gone.name))
         if (queue.size < 2) return
         val at = index
         queue = queue.filterIndexed { i, _ -> i != at }

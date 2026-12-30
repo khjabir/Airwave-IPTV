@@ -376,16 +376,79 @@ export const shelf = {
  *   read(job): loadFile, or the same thing done in a worker.
  */
 export class Guide {
-  constructor({ channels, own = () => "", read = loadFile, clock = Date.now, fetcher = (...a) => fetch(...a), store = shelf, files = FILES }) {
-    Object.assign(this, { channels, own, read, clock, fetcher, store, files });
+  constructor({ channels, own = () => "", home = () => "IN", read = loadFile, clock = Date.now, fetcher = (...a) => fetch(...a), store = shelf, files = FILES }) {
+    Object.assign(this, { channels, own, home, read, clock, fetcher, store, files });
     this.held = new Map();   // file key -> { url, seen, checked, map, tried, busy }
     this.asked = new Map();  // channel id -> { at, list } from Broadcast Atlas
     this.pausedUntil = 0;
+    this.board = null;       // channel id -> { list, credit }: every channel some guide covers just now
+    this.filling = null;
+  }
+
+  /** The country whose guide may speak for a channel. One from the viewer's own playlist rarely says where it is from: it is taken to be from home. */
+  countryOf(channel) { return channel.country || (channel.list ? this.home() || "" : ""); }
+
+  /**
+   * Reads the guides for all channels at once, for the cards and the guide page. `mayDownload` is
+   * false on mobile data: then only what the device already holds is used. Only guides a page may
+   * read whole are asked; the player asks Broadcast Atlas for its one channel as before.
+   */
+  fill(mayDownload = true, tell = () => {}) {
+    if (this.filling) return this.filling;
+    this.filling = (async () => {
+      const all = this.channels();
+      if (!all.length) return;
+      const own = (this.own() || "").trim(), home = this.home();
+      const sources = [...(own ? [{ key: "own", url: own, country: null, names: true, credit: "your own guide" }] : []),
+        ...this.files.filter((f) => f.readable !== false && (!f.country || f.country === home))];
+      const out = new Map(), now = this.clock();
+      for (const source of sources) {
+        const held = await this.hold(source);
+        const age = now - held.checked, asked = this.askedOf(source);
+        const ranOut = () => { const lists = Object.values(held.map); return lists.filter((l) => onNow(l, now)).length * 2 < lists.length; };
+        if (mayDownload && (!held.map || age > FRESH_MS || held.asked !== asked || (age > RECHECK_MS && ranOut()))) await this.refresh(source, held);
+        if (!held.map) continue;
+        for (const c of all) {
+          if (source.country && this.countryOf(c) !== source.country) continue;
+          const list = held.map[c.id], on = list && onNow(list, now);
+          if (!on) continue;
+          const had = out.get(c.id), before = had && onNow(had.list, now);
+          if (!had || (on.now && on.next && !(before && before.now && before.next))) out.set(c.id, { list, credit: source.credit });
+        }
+        this.board = new Map(out);
+        tell();
+      }
+      if (!this.board) this.board = new Map();
+    })().catch(() => { /* tried again at the next round */ }).finally(() => { this.filling = null; tell(); });
+    return this.filling;
+  }
+
+  /** The title that is on now on each channel the board knows. */
+  titles() {
+    const at = this.clock(), out = new Map();
+    if (this.board) for (const [id, s] of this.board) { const on = onNow(s.list, at); if (on && on.now) out.set(id, on.now[2]); }
+    return out;
+  }
+
+  /** How many channels of the viewer's own playlists a guide is read for: when that changes, it has to be read again. */
+  askedOf(source) { return this.channels().filter((c) => c.list && (!source.country || this.countryOf(c) === source.country)).length; }
+
+  async hold(source) {
+    let held = this.held.get(source.key);
+    if (!held || held.url !== source.url) {
+      held = { url: source.url, seen: null, checked: 0, map: null, tried: 0, busy: null, asked: 0 };
+      this.held.set(source.key, held);
+      held.restored = this.store.get(source.key).then((saved) => {
+        if (saved && saved.url === source.url && saved.map) Object.assign(held, { seen: saved.seen, checked: saved.checked, map: saved.map, asked: saved.asked || 0 });
+      });
+    }
+    await held.restored;
+    return held;
   }
 
   sourcesFor(channel) {
     const own = (this.own() || "").trim();
-    const list = this.files.filter((f) => !f.country || f.country === channel.country);
+    const list = this.files.filter((f) => !f.country || f.country === this.countryOf(channel));
     return own ? [{ key: "own", url: own, country: null, names: true, credit: "your own guide" }, ...list] : list;
   }
 
@@ -410,13 +473,7 @@ export class Guide {
   }
 
   async fromFile(source, channel) {
-    let held = this.held.get(source.key);
-    if (!held || held.url !== source.url) {
-      held = { url: source.url, seen: null, checked: 0, map: null, tried: 0, busy: null };
-      this.held.set(source.key, held);
-      const saved = await this.store.get(source.key);
-      if (saved && saved.url === source.url && saved.map) Object.assign(held, { seen: saved.seen, checked: saved.checked, map: saved.map });
-    }
+    const held = await this.hold(source);
     const covers = () => (held.map && onNow(held.map[channel.id], this.clock()) ? held.map[channel.id] : null);
     const age = this.clock() - held.checked;
     // Asked again when it is old, and sooner when it has nothing for this channel: it may simply have fallen behind.
@@ -428,12 +485,13 @@ export class Guide {
     if (held.busy) return held.busy;
     if (this.clock() - held.tried < RECHECK_MS / 2 && held.tried > held.checked) return Promise.resolve(); // it failed a moment ago
     held.tried = this.clock();
-    const ours = this.channels().filter((c) => !source.country || c.country === source.country).map((c) => [c.id, c.name]);
-    held.busy = this.read({ url: source.url, names: source.names, ours, now: this.clock(), seen: held.map ? held.seen : null })
+    const ours = this.channels().filter((c) => !source.country || this.countryOf(c) === source.country).map((c) => [c.id, c.name]);
+    const asked = this.askedOf(source);
+    held.busy = this.read({ url: source.url, names: source.names, ours, now: this.clock(), seen: held.map && held.asked === asked ? held.seen : null })
       .then((got) => {
-        held.checked = this.clock();
+        held.checked = this.clock(); held.asked = asked;
         if (!got.unchanged) { held.seen = got.seen; held.map = got.map; }
-        this.store.put(source.key, { url: held.url, seen: held.seen, checked: held.checked, map: held.map });
+        this.store.put(source.key, { url: held.url, seen: held.seen, checked: held.checked, map: held.map, asked });
       })
       .catch(() => { /* the copy in hand, if any, goes on being used */ })
       .finally(() => { held.busy = null; });

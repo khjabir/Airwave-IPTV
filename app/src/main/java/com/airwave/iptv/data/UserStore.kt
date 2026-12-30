@@ -23,6 +23,8 @@ object UserStore {
     private const val MAX_RECENTS = 20
     /** A channel that failed is treated as broken for this long, then given another chance. */
     const val BROKEN_FOR_MS = 3 * 24 * 60 * 60 * 1000L
+    /** One that only the background check found dead is given another chance sooner. */
+    const val DEAD_FOR_MS = 24 * 60 * 60 * 1000L
     private lateinit var prefs: SharedPreferences
     /** The time, as a function so tests can move it. */
     internal var clock: () -> Long = System::currentTimeMillis
@@ -59,6 +61,23 @@ object UserStore {
     /** Whether the player shows what is on now and next, where a public programme guide knows. */
     val guide: StateFlow<Boolean> = _guide
 
+    private val _early = MutableStateFlow(true)
+    /** Whether channels are tried in the background, so dead ones are faint before anyone picks them. */
+    val checksEarly: StateFlow<Boolean> = _early
+    private var deadAt: Map<String, Long> = emptyMap()
+
+    private val _resume = MutableStateFlow(false)
+    /** Open on the channel watched last instead of on Home. */
+    val resumes: StateFlow<Boolean> = _resume
+
+    private val _tongue = MutableStateFlow("")
+    /** The language of the menus: a code from [Words.TONGUES], or "" for the device's own. */
+    val tongue: StateFlow<String> = _tongue
+
+    private val _lists = MutableStateFlow<List<OwnList>>(emptyList())
+    /** Playlists the viewer added by their links. */
+    val lists: StateFlow<List<OwnList>> = _lists
+
     private val _taste = MutableStateFlow(Taste())
     /** What the catalogue is built around. Changes whenever a choice that reshapes the lists changes. */
     val taste: StateFlow<Taste> = _taste
@@ -86,13 +105,14 @@ object UserStore {
         _look.value = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.Black
         _motion.value = prefs.getBoolean("motion", !modest)
         _guide.value = prefs.getBoolean("guide", true)
-        val cutoff = clock() - BROKEN_FOR_MS
-        failedAt = load("failed").mapNotNull { line ->
-            val tab = line.indexOf('\t')
-            val time = if (tab > 0) line.substring(0, tab).toLongOrNull() else null
-            if (time != null && time > cutoff) line.substring(tab + 1) to time else null
-        }.toMap()
-        _broken.value = failedAt.keys
+        _early.value = prefs.getBoolean("checksEarly", true)
+        _resume.value = prefs.getBoolean("resume", false)
+        _tongue.value = prefs.getString("tongue", "").orEmpty()
+        _lists.value = load("lists").mapNotNull(OwnList::read)
+        failedAt = loadTimes("failed", BROKEN_FOR_MS)
+        deadAt = loadTimes("dead", DEAD_FOR_MS)
+        _broken.value = failedAt.keys + deadAt.keys
+        Pin.load(prefs)
         publishTaste()
     }
 
@@ -167,14 +187,74 @@ object UserStore {
 
     /** It played, so whatever was wrong is over. */
     fun markWorking(id: String) {
-        if (id !in failedAt) return
+        if (id !in failedAt && id !in deadAt) return
         failedAt = failedAt - id
+        deadAt = deadAt - id
+        saveFailed()
+    }
+
+    /**
+     * What the background check found. A channel that answers loses only the mark an earlier check
+     * gave it: one that failed while someone was watching keeps that mark until it plays.
+     */
+    fun noteChecked(dead: Collection<String>, alive: Collection<String>) {
+        val now = clock()
+        val next = (deadAt - alive.toSet()) + dead.associateWith { now }
+        if (next == deadAt) return
+        deadAt = next
         saveFailed()
     }
 
     fun forgetBroken() {
         failedAt = emptyMap()
+        deadAt = emptyMap()
         saveFailed()
+    }
+
+    fun setChecksEarly(on: Boolean) {
+        _early.value = on
+        prefs.edit().putBoolean("checksEarly", on).apply()
+        if (!on && deadAt.isNotEmpty()) { deadAt = emptyMap(); saveFailed() }
+    }
+
+    fun setResumes(on: Boolean) {
+        _resume.value = on
+        prefs.edit().putBoolean("resume", on).apply()
+    }
+
+    fun setTongue(code: String) {
+        _tongue.value = code
+        prefs.edit().putString("tongue", code).apply()
+    }
+
+    // ------------------------------------------------- the viewer's playlists
+
+    /** Adds a playlist, or renames the one that already has this link. */
+    fun addList(list: OwnList) {
+        val had = _lists.value.any { it.id == list.id }
+        _lists.value = if (had) _lists.value.map { if (it.id == list.id) list else it } else _lists.value + list
+        save("lists", _lists.value.map(OwnList::line))
+    }
+
+    fun removeList(id: String) {
+        _lists.value = _lists.value.filter { it.id != id }
+        save("lists", _lists.value.map(OwnList::line))
+    }
+
+    // ------------------------------------------- arriving from another device
+
+    /** Takes over another device's favourites: theirs first, in their order, then the ones only this device had. */
+    fun mergeFavourites(theirs: List<String>) {
+        _favourites.value = (theirs + _favourites.value).distinct()
+        save("favourites", _favourites.value)
+    }
+
+    fun mergeHidden(channels: Collection<String>, categories: Collection<String>) {
+        _hiddenChannels.value = _hiddenChannels.value + channels
+        _hiddenCategories.value = _hiddenCategories.value + categories
+        save("hiddenChannels", _hiddenChannels.value.toList())
+        save("hiddenCategories", _hiddenCategories.value.map { if (it == Taste.NO_CATEGORY) NO_CATEGORY_SAVED else it })
+        publishTaste()
     }
 
     fun setHideBroken(on: Boolean) {
@@ -203,9 +283,19 @@ object UserStore {
         prefs.edit().putString("leave", mode.name).apply()
     }
 
+    private fun loadTimes(key: String, lasts: Long): Map<String, Long> {
+        val cutoff = clock() - lasts
+        return load(key).mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            val time = if (tab > 0) line.substring(0, tab).toLongOrNull() else null
+            if (time != null && time > cutoff) line.substring(tab + 1) to time else null
+        }.toMap()
+    }
+
     private fun saveFailed() {
-        _broken.value = failedAt.keys
+        _broken.value = failedAt.keys + deadAt.keys
         save("failed", failedAt.map { "${it.value}\t${it.key}" })
+        save("dead", deadAt.map { "${it.value}\t${it.key}" })
         if (_hideBroken.value) publishTaste()
     }
 

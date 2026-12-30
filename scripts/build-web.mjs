@@ -27,6 +27,7 @@ for (const name of await readdir(at("app", "src", "main", "res", "font"))) {
   if (name.endsWith(".ttf")) await copyFile(at("app", "src", "main", "res", "font", name), join(out, "assets", "fonts", name));
 }
 if (existsSync(at("licenses", "AnekLatin-OFL.txt"))) await copyFile(at("licenses", "AnekLatin-OFL.txt"), join(out, "assets", "fonts", "OFL.txt"));
+if (existsSync(at("licenses", "AnekMalayalam-OFL.txt"))) await copyFile(at("licenses", "AnekMalayalam-OFL.txt"), join(out, "assets", "fonts", "OFL-Malayalam.txt"));
 await copyFile(at("app", "src", "main", "assets", "extra_channels.json"), join(out, "tv", "extra_channels.json"));
 
 await mkdir(join(out, "assets", "img"), { recursive: true });

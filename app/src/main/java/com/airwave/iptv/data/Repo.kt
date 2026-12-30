@@ -27,6 +27,8 @@ data class RepoState(
     val error: String? = null,
     /** Every category in the list, hidden ones included, for Settings. */
     val categories: List<String> = emptyList(),
+    /** How the viewer's own playlists fared, by [OwnList.id]. A list that is not here yet is still on its way. */
+    val lists: Map<String, OwnResult> = emptyMap(),
 )
 
 /**
@@ -74,6 +76,7 @@ object Repo {
     /** The list as downloaded, before extras are laid over it. */
     private var listed: List<Channel> = emptyList()
     private var listedAt = 0L
+    private var own: Map<OwnList, List<Channel>> = emptyMap()
 
     fun init(context: Context) {
         if (started) return
@@ -83,6 +86,7 @@ object Repo {
         appContext = context.applicationContext
         scope.launch {
             extras = Extras.load(appContext, File(dir, "extras.json"))
+            lock.withLock { readOwnFromDevice() }
             CatalogCache.read(File(dir, "catalog.bin"))?.let { (channels, at) ->
                 if (channels.size >= MIN_CHANNELS) publish(channels, at)
             }
@@ -92,13 +96,16 @@ object Repo {
         scope.launch {
             UserStore.taste.drop(1).collect { lock.withLock { if (listed.isNotEmpty()) publish(listed, listedAt) } }
         }
+        scope.launch {
+            UserStore.lists.drop(1).collect { lock.withLock { updateOwn(force = false) } }
+        }
     }
 
     private fun publish(channels: List<Channel>, at: Long) {
         listed = channels
         listedAt = at
         val complete = CatalogBuilder.applyExtras(channels, extras)
-        _state.update { it.copy(catalog = CatalogBuilder.organize(complete, at, UserStore.taste.value), categories = CatalogBuilder.categoriesIn(complete)) }
+        _state.update { it.copy(catalog = CatalogBuilder.organize(complete, at, UserStore.taste.value, own.toList()), categories = CatalogBuilder.categoriesIn(complete)) }
     }
 
     /** Called whenever the app comes to the front: checks only if the last check is old. */
@@ -144,6 +151,7 @@ object Repo {
     private suspend fun update(force: Boolean): Unit = lock.withLock {
         val have = _state.value.catalog != null
         val now = System.currentTimeMillis()
+        updateOwn(force)
         if (!force && have && now - prefs.getLong("checked", 0) < STALE_AFTER_MS) return@withLock
         _state.update { it.copy(refreshing = true, error = null) }
         try {
@@ -169,6 +177,62 @@ object Repo {
                 it.copy(refreshing = false, error = "Couldn't reach the channel list. Check the internet connection and try again.")
             }
         }
+    }
+
+    // ------------------------------------------------- the viewer's playlists
+
+    private fun fileOf(list: OwnList) = "own-${list.id}.m3u"
+
+    private fun readOwn(list: OwnList): List<Channel>? = File(dir, fileOf(list)).takeIf { it.isFile }
+        ?.let { f -> runCatching { f.bufferedReader().use { OwnLists.parse(list, it) } }.getOrNull() }
+
+    private fun readOwnFromDevice() {
+        val found = LinkedHashMap<OwnList, List<Channel>>()
+        val results = HashMap<String, OwnResult>()
+        for (list in UserStore.lists.value) readOwn(list)?.let {
+            found[list] = it
+            results[list.id] = OwnResult(it.size, prefs.getLong("ownAt:${list.id}", 0))
+        }
+        own = found
+        _state.update { it.copy(lists = results) }
+    }
+
+    /** Fetches the viewer's playlists that are new or old enough to ask for again, and drops the files of removed ones. */
+    private fun updateOwn(force: Boolean) {
+        val lists = UserStore.lists.value
+        val now = System.currentTimeMillis()
+        val found = LinkedHashMap<OwnList, List<Channel>>()
+        val results = HashMap(_state.value.lists)
+        var changed = lists != own.keys.toList()
+        for (list in lists) {
+            val have = own.entries.firstOrNull { it.key.id == list.id }?.value ?: readOwn(list)
+            val at = prefs.getLong("ownAt:${list.id}", 0)
+            if (have != null && !force && now - at < STALE_AFTER_MS) { found[list] = have; results[list.id] = OwnResult(have.size, at); continue }
+            try {
+                val new = fetch(list.url, fileOf(list), minBytes = 8)
+                val channels = if (new || have == null) readOwn(list).orEmpty() else have
+                if (channels.isEmpty()) throw IOException("no channels")
+                prefs.edit().putLong("ownAt:${list.id}", now).apply()
+                found[list] = channels
+                results[list.id] = OwnResult(channels.size, now)
+                if (new) changed = true
+            } catch (e: Exception) {
+                // A playlist read before goes on being used; a new one that can't be read says why.
+                if (have != null) found[list] = have else File(dir, fileOf(list)).delete()
+                if (e.message == "no channels") prefs.edit().remove("etag:${fileOf(list)}").apply()
+                results[list.id] = OwnResult(have?.size ?: 0, at, if (e.message == "no channels") "This link gave no channels. It should lead to an M3U playlist." else "This link couldn't be read. Check it, and the internet connection.")
+            }
+            _state.update { it.copy(lists = HashMap(results)) }
+        }
+        val keep = lists.mapTo(HashSet()) { it.id }
+        for (gone in results.keys - keep) {
+            File(dir, "own-$gone.m3u").delete()
+            prefs.edit().remove("ownAt:$gone").remove("etag:own-$gone.m3u").apply()
+        }
+        results.keys.retainAll(keep)
+        own = found
+        _state.update { it.copy(lists = results) }
+        if (changed && listed.isNotEmpty()) publish(listed, listedAt)
     }
 
     /** Downloads [url] into [name] unless the server says our copy is current. Returns true when the file changed. */

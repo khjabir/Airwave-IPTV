@@ -1,5 +1,6 @@
 package com.airwave.iptv.player
 
+import com.airwave.iptv.data.tr
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.slideInHorizontally
@@ -88,7 +89,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Reminder
+import com.airwave.iptv.data.Reminders
 import com.airwave.iptv.data.UserStore
+import com.airwave.iptv.ui.AskHomeNetwork
 import com.airwave.iptv.ui.ChannelCard
 import com.airwave.iptv.ui.Glyphs
 import com.airwave.iptv.ui.Icon
@@ -146,10 +150,10 @@ fun PlayerScreen(
     val favourite = channel.id in favouriteIds
     val toggleFavourite = {
         if (session.channel.adult) {
-            Toast.makeText(context, "Adult channels are kept out of Favourites", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("Adult channels are kept out of Favourites"), Toast.LENGTH_SHORT).show()
         } else {
             val added = UserStore.toggleFavourite(session.channel.id)
-            Toast.makeText(context, if (added) "Added to Favourites" else "Removed from Favourites", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (added) tr("Added to Favourites") else tr("Removed from Favourites"), Toast.LENGTH_SHORT).show()
         }
         session.touch()
     }
@@ -194,12 +198,12 @@ fun PlayerScreen(
 
         val quiet = !session.panelVisible && session.menu == null
         val elsewhere = session.remote
-        if (elsewhere != null && session.status != Status.Failed && quiet) SoundOnly(channel, Modifier.align(Alignment.Center), note = "Playing on ${elsewhere.name}")
+        if (elsewhere != null && session.status != Status.Failed && quiet) SoundOnly(channel, Modifier.align(Alignment.Center), note = tr("Playing on {0}", elsewhere.name))
         if (elsewhere == null && session.status == Status.Playing && !session.hasPicture) SoundOnly(channel, Modifier.align(Alignment.Center))
         if (session.status == Status.Loading && !session.paused && (d.isTv || !session.panelVisible)) {
             Spinner(if (elsewhere == null) Modifier.align(Alignment.Center) else Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp), size = 44.dp)
             if (session.lookingUp) {
-                Txt("Looking for a newer link", if (elsewhere == null) Modifier.align(Alignment.Center).padding(top = 104.dp) else Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp), color = Palette.Mist, maxLines = 1)
+                Txt(tr("Looking for a newer link"), if (elsewhere == null) Modifier.align(Alignment.Center).padding(top = 104.dp) else Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp), color = Palette.Mist, maxLines = 1)
             }
         }
         if (session.paused && session.status != Status.Failed && quiet && !session.locked && elsewhere == null) Paused(d.isTv, Modifier.align(Alignment.Center))
@@ -230,7 +234,7 @@ fun PlayerScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AnimatedVisibility(session.locked && session.unlockOffered, enter = fadeIn(), exit = fadeOut()) {
-                PillButton("Unlock", onClick = session::unlock, icon = Glyphs.LockOpen)
+                PillButton(tr("Unlock"), onClick = session::unlock, icon = Glyphs.LockOpen)
             }
             AnimatedVisibility(level != null, enter = fadeIn(), exit = fadeOut()) { level?.let { LevelBar(it) } }
             if (level == null && !session.panelVisible) session.notice?.let { Note(it) }
@@ -238,7 +242,7 @@ fun PlayerScreen(
         if (abs(drag) > 0.04f && session.queue.size > 1) {
             val forward = drag < 0
             val target = session.queue[(session.index + if (forward) 1 else -1).mod(session.queue.size)]
-            SwipeHint(if (forward) "Next" else "Previous", target.name, armed = abs(drag) > SWIPE_FRACTION, modifier = Modifier.align(Alignment.Center))
+            SwipeHint(if (forward) tr("Next") else tr("Previous"), target.name, armed = abs(drag) > SWIPE_FRACTION, modifier = Modifier.align(Alignment.Center))
         }
         if (session.typed.isNotEmpty()) {
             Box(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(top = if (d.isTv) 27.dp else 18.dp, end = d.edge)) {
@@ -374,7 +378,7 @@ private fun LevelBar(shown: LevelShown) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(shown.value.coerceIn(0f, 1f)).background(Palette.Kasavu))
         }
         Spacer(Modifier.width(12.dp))
-        Txt("${if (shown.volume) "Volume" else "Brightness"} ${(shown.value * 100).roundToInt()}%", style = Type.label, modifier = Modifier.width(112.dp), maxLines = 1)
+        Txt("${if (shown.volume) tr("Volume") else tr("Brightness")} ${(shown.value * 100).roundToInt()}%", style = Type.label, modifier = Modifier.width(112.dp), maxLines = 1)
     }
 }
 
@@ -384,7 +388,7 @@ private fun SwipeHint(direction: String, name: String, armed: Boolean, modifier:
         modifier.widthIn(max = 320.dp).then(if (armed) Modifier.background(Palette.Kasavu, RoundedCornerShape(18.dp)) else Modifier.chip(RoundedCornerShape(18.dp))).clip(RoundedCornerShape(18.dp)).padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Txt(if (armed) "$direction: let go to switch" else direction, style = Type.small, color = if (armed) Palette.Ink else Palette.Mist)
+        Txt(if (armed) tr("{0}: let go to switch", direction) else direction, style = Type.small, color = if (armed) Palette.Ink else Palette.Mist)
         Txt(name, style = Type.title, color = if (armed) Palette.Ink else Palette.Cotton, maxLines = 1)
     }
 }
@@ -412,9 +416,9 @@ private fun NowPlaying(session: PlayerSession, modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (part in describe(channel)) Txt(part, color = Palette.Mist, maxLines = 1)
                 if (session.videoHeight > 0) Txt("${session.videoHeight}p", color = Palette.Mist, maxLines = 1)
-                if (session.queue.size > 1) Txt("${session.index + 1} of ${session.queue.size}", color = Palette.Dusk, maxLines = 1)
-                if (session.muted) Txt("Sound off", color = Palette.Kasavu, maxLines = 1)
-                session.sleepMinutesLeft()?.let { Txt("Sleep in $it min", color = Palette.Kasavu, maxLines = 1) }
+                if (session.queue.size > 1) Txt(tr("{0} of {1}", session.index + 1, session.queue.size), color = Palette.Dusk, maxLines = 1)
+                if (session.muted) Txt(tr("Sound off"), color = Palette.Kasavu, maxLines = 1)
+                session.sleepMinutesLeft()?.let { Txt(tr("Sleep in {0} min", it), color = Palette.Kasavu, maxLines = 1) }
             }
             session.guideTick // (read so the lines below follow the clock)
             session.onNow()?.let { OnNowLines(it, Modifier.padding(top = 6.dp)) }
@@ -437,7 +441,7 @@ private fun OnNowLines(on: Guide.OnNow, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(max = 520.dp).testTag("on-now")) {
         on.now?.let { p ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt("Now", style = Type.label, color = Palette.Kasavu, maxLines = 1)
+                Txt(tr("Now"), style = Type.label, color = Palette.Kasavu, maxLines = 1)
                 Txt(p.title, Modifier.weight(1f, fill = false), style = Type.button, maxLines = 1)
                 Txt("${time(p.start)} – ${time(p.stop)}", color = Palette.Mist, maxLines = 1)
             }
@@ -448,7 +452,7 @@ private fun OnNowLines(on: Guide.OnNow, modifier: Modifier = Modifier) {
         }
         on.next?.let { p ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt("Next", style = Type.label, color = Palette.Dusk, maxLines = 1)
+                Txt(tr("Next"), style = Type.label, color = Palette.Dusk, maxLines = 1)
                 Txt(p.title, Modifier.weight(1f, fill = false), color = Palette.Mist, maxLines = 1)
                 Txt(time(p.start), color = Palette.Dusk, maxLines = 1)
             }
@@ -461,8 +465,8 @@ private fun Paused(tv: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(72.dp).chip(CircleShape).clip(CircleShape), contentAlignment = Alignment.Center) { Icon(Glyphs.Pause, Palette.Cotton, size = 36.dp) }
         Spacer(Modifier.height(12.dp))
-        Txt("Paused", style = Type.title)
-        Txt(if (tv) "Play picks up live. OK shows the controls." else "Tap for the controls. Play picks up live.", color = Palette.Mist)
+        Txt(tr("Paused"), style = Type.title)
+        Txt(if (tv) tr("Play picks up live. OK shows the controls.") else tr("Tap for the controls. Play picks up live."), color = Palette.Mist)
     }
 }
 
@@ -471,7 +475,7 @@ private fun Paused(tv: Boolean, modifier: Modifier = Modifier) {
 private fun Typed(number: String, name: String?) {
     Column(Modifier.chip(RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).padding(horizontal = 20.dp, vertical = 10.dp), horizontalAlignment = Alignment.End) {
         Txt(number, style = Type.display, color = Palette.Kasavu)
-        Txt(name ?: "No channel with this number", color = if (name != null) Palette.Cotton else Palette.Mist, maxLines = 1)
+        Txt(name ?: tr("No channel with this number"), color = if (name != null) Palette.Cotton else Palette.Mist, maxLines = 1)
     }
 }
 
@@ -489,25 +493,25 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = (session.index - 1).coerceAtLeast(0))
     val favouriteIds by UserStore.favourites.collectAsStateWithLifecycle()
     val several = session.queue.size > 1
-    val playLabel = if (session.paused) "Play" else "Pause"
+    val playLabel = if (session.paused) tr("Play") else tr("Pause")
     val playIcon = if (session.paused) Icons.Filled.PlayArrow else Glyphs.Pause
 
     Column(Modifier.fillMaxSize()) {
         if (!d.isTv) {
             // Phone: the way out and the less-used switches along the top, play and channel change in the space between.
             Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 16.dp, end = 16.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onExit)
+                RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), onExit)
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onPip != null) RoundIconButton(Glyphs.PictureInPicture, "Small window", onPip)
-                    RoundIconButton(Icons.Filled.Lock, "Lock the screen", session::lock)
-                    RoundIconButton(Glyphs.Tune, "Options", { session.openMenu() })
+                    if (onPip != null) RoundIconButton(Glyphs.PictureInPicture, tr("Small window"), onPip)
+                    RoundIconButton(Icons.Filled.Lock, tr("Lock the screen"), session::lock)
+                    RoundIconButton(Glyphs.Tune, tr("Options"), { session.openMenu() })
                 }
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                if (several) RoundIconButton(Icons.Filled.KeyboardArrowUp, "Previous channel", { session.zap(-1) }, size = 48.dp)
+                if (several) RoundIconButton(Icons.Filled.KeyboardArrowUp, tr("Previous channel"), { session.zap(-1) }, size = 48.dp)
                 RoundIconButton(playIcon, playLabel, session::togglePlay, size = 60.dp)
-                if (several) RoundIconButton(Icons.Filled.KeyboardArrowDown, "Next channel", { session.zap(1) }, size = 48.dp)
+                if (several) RoundIconButton(Icons.Filled.KeyboardArrowDown, tr("Next channel"), { session.zap(1) }, size = 48.dp)
             }
         } else {
             Spacer(Modifier.weight(1f))
@@ -522,29 +526,29 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
                 Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (d.isTv) key("play") { RoundIconButton(playIcon, playLabel, session::togglePlay) }
                     session.channel.youtube?.let { url ->
-                        key("youtube") { PillButton(if (d.isTv) "Watch on YouTube" else "YouTube", onClick = { openYouTube(context, url) }, icon = Icons.Filled.PlayArrow) }
+                        key("youtube") { PillButton(if (d.isTv) tr("Watch on YouTube") else "YouTube", onClick = { openYouTube(context, url) }, icon = Icons.Filled.PlayArrow) }
                     }
                     if (d.isTv) {
                         key("favourite") {
                             PillButton(
-                                if (favourite) "In Favourites" else "Add to Favourites",
+                                if (favourite) tr("In Favourites") else tr("Add to Favourites"),
                                 onClick = onFavourite,
                                 icon = if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 iconTint = if (favourite) Palette.Chethi else null,
                             )
                         }
-                        if (session.guide != null) key("guide") { PillButton("Guide", onClick = { session.openMenu(Menu.Guide) }) }
-                        session.previous?.let { key("last") { PillButton("Last channel", onClick = { session.recall(); session.hidePanel() }) } }
-                        key("options") { PillButton("Options", onClick = { session.openMenu() }, icon = Glyphs.Tune) }
+                        if (session.guide != null) key("guide") { PillButton(tr("Guide"), onClick = { session.openMenu(Menu.Guide) }) }
+                        session.previous?.let { key("last") { PillButton(tr("Last channel"), onClick = { session.recall(); session.hidePanel() }) } }
+                        key("options") { PillButton(tr("Options"), onClick = { session.openMenu() }, icon = Glyphs.Tune) }
                     } else {
                         RoundIconButton(
                             if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            if (favourite) "Remove from Favourites" else "Add to Favourites",
+                            if (favourite) tr("Remove from Favourites") else tr("Add to Favourites"),
                             onFavourite,
                             tint = if (favourite) Palette.Chethi else Palette.Cotton,
                         )
-                        RoundIconButton(if (session.muted) Glyphs.VolumeOff else Glyphs.VolumeUp, if (session.muted) "Turn sound on" else "Turn sound off", session::toggleMute)
-                        RoundIconButton(Glyphs.AspectRatio, "Picture size", session::cycleAspect)
+                        RoundIconButton(if (session.muted) Glyphs.VolumeOff else Glyphs.VolumeUp, if (session.muted) tr("Turn sound on") else tr("Turn sound off"), session::toggleMute)
+                        RoundIconButton(Glyphs.AspectRatio, tr("Picture size"), session::cycleAspect)
                     }
                 }
             }
@@ -574,7 +578,7 @@ private fun Panel(session: PlayerSession, favourite: Boolean, onFavourite: () ->
             }
             if (d.isTv) {
                 Txt(
-                    "Up and Down change channel without opening this list" + if (several) ". Number keys jump straight to a channel." else "",
+                    if (several) tr("Up and Down change channel without opening this list. Number keys jump straight to a channel.") else tr("Up and Down change channel without opening this list"),
                     style = Type.small, color = Palette.Dusk, modifier = Modifier.padding(start = d.edge, top = 6.dp),
                 )
             }
@@ -593,6 +597,9 @@ private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, fin
     val d = LocalDimens.current
     val page = session.menu ?: return
     val start = remember { FocusRequester() }
+    val context = LocalContext.current
+    val reminders by Reminders.all.collectAsStateWithLifecycle()
+    if (page == Menu.Cast) AskHomeNetwork() // Android 17 wants to be asked before an app looks around the home network
     val choose: (() -> Unit) -> (() -> Unit) = { action -> { action(); session.openMenu(Menu.Main) } }
 
     val title: String
@@ -603,73 +610,79 @@ private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, fin
     val on = session.onNow()
     when (page) {
         Menu.Main -> {
-            title = "Options"
+            title = tr("Options")
             items = buildList {
-                if (on != null) add(Item("Programme guide", on.now?.let { "Now: ${it.title}" } ?: on.next?.let { "${time(it.start)}: ${it.title}" }, page = Menu.Guide) { session.openMenu(Menu.Guide) })
-                session.previous?.let { add(Item("Last channel", session.queue[it].name) { session.recall(); session.closeMenu() }) }
-                add(Item("Picture size", session.aspect.title, page = Menu.Picture) { session.openMenu(Menu.Picture) })
+                if (on != null) add(Item(tr("Programme guide"), on.now?.let { tr("Now: {0}", it.title) } ?: on.next?.let { "${time(it.start)}: ${it.title}" }, page = Menu.Guide) { session.openMenu(Menu.Guide) })
+                session.previous?.let { add(Item(tr("Last channel"), session.queue[it].name) { session.recall(); session.closeMenu() }) }
+                add(Item(tr("Picture size"), tr(session.aspect.title), page = Menu.Picture) { session.openMenu(Menu.Picture) })
                 if (session.qualities.isNotEmpty()) {
-                    val now = if (session.videoHeight > 0) " (${session.videoHeight}p now)" else ""
-                    add(Item("Quality", session.quality?.let { "${it}p" } ?: "Automatic$now", page = Menu.Quality) { session.openMenu(Menu.Quality) })
+                    val now = if (session.videoHeight > 0) tr(" ({0}p now)", session.videoHeight) else ""
+                    add(Item(tr("Quality"), session.quality?.let { "${it}p" } ?: tr("Automatic") + now, page = Menu.Quality) { session.openMenu(Menu.Quality) })
                 }
-                if (session.audioTracks.isNotEmpty()) add(Item("Sound language", session.audioTracks.getOrNull(session.audio)?.label, page = Menu.Audio) { session.openMenu(Menu.Audio) })
+                if (session.audioTracks.isNotEmpty()) add(Item(tr("Sound language"), session.audioTracks.getOrNull(session.audio)?.label, page = Menu.Audio) { session.openMenu(Menu.Audio) })
                 if (session.subtitleTracks.isNotEmpty()) {
-                    add(Item("Subtitles", session.subtitle?.let { session.subtitleTracks.getOrNull(it)?.label } ?: "Off", page = Menu.Subtitles) { session.openMenu(Menu.Subtitles) })
+                    add(Item(tr("Subtitles"), session.subtitle?.let { session.subtitleTracks.getOrNull(it)?.label } ?: tr("Off"), page = Menu.Subtitles) { session.openMenu(Menu.Subtitles) })
                 }
-                add(Item("Sleep timer", session.sleepMinutesLeft()?.let { "$it min left" } ?: "Off", page = Menu.Sleep) { session.openMenu(Menu.Sleep) })
+                add(Item(tr("Sleep timer"), session.sleepMinutesLeft()?.let { tr("{0} min left", it) } ?: tr("Off"), page = Menu.Sleep) { session.openMenu(Menu.Sleep) })
                 val elsewhere = session.remote
-                if (finder != null) add(Item("Cast to a TV", elsewhere?.let { "Playing on ${it.name}" } ?: "Chromecast, or a TV with it built in", page = Menu.Cast) { session.openMenu(Menu.Cast) })
+                if (finder != null) add(Item(tr("Cast to a TV"), elsewhere?.let { tr("Playing on {0}", it.name) } ?: tr("Chromecast, or a TV with it built in"), page = Menu.Cast) { session.openMenu(Menu.Cast) })
                 if (onBackground != null && elsewhere == null && session.status != Status.Failed) {
-                    add(Item("Listen in the background", "Sound only. Carries on with the screen off or in other apps.") { onBackground() })
+                    add(Item(tr("Listen in the background"), tr("Sound only. Carries on with the screen off or in other apps.")) { onBackground() })
                 }
-                add(Item("Hide this channel", "Takes it out of every list. Settings can bring it back.") { session.hideChannel() })
+                add(Item(tr("Hide this channel"), tr("Takes it out of every list. Settings can bring it back.")) { session.hideChannel() })
             }
         }
         Menu.Guide -> {
-            title = "On ${session.channel.name}"
+            title = tr("On {0}", session.channel.name)
             fun about(p: Guide.Programme, lead: String) = listOf(lead, p.sub, p.category, p.desc).filter { it.isNotEmpty() }.joinToString("  ·  ")
             items = buildList {
-                on?.now?.let { add(Item(it.title, about(it, "Now, ${time(it.start)} to ${time(it.stop)}"), selected = true, lines = 9) { session.touch() }) }
-                on?.next?.let { add(Item(it.title, about(it, "Next, at ${time(it.start)}"), lines = 4) { session.touch() }) }
-                for (p in on?.later.orEmpty()) add(Item(p.title, about(p, time(p.start)), lines = 2) { session.touch() })
+                on?.now?.let { add(Item(it.title, about(it, tr("Now, {0} to {1}", time(it.start), time(it.stop))), selected = true, lines = 9) { session.touch() }) }
+                // One that comes later can be pressed for a reminder; the tick says it is set.
+                fun later(p: Guide.Programme, lead: String, lines: Int) = Item(p.title, about(p, lead), selected = reminders.any { it.channelId == session.channel.id && it.start == p.start }, lines = lines) {
+                    val set = Reminders.toggle(context, Reminder(session.channel.id, session.channel.name, p.title, p.start, p.stop))
+                    session.say(if (set) tr("You'll be reminded at {0}", time(p.start)) else tr("Reminder removed"))
+                    session.touch()
+                }
+                on?.next?.let { add(later(it, tr("Next, at {0}", time(it.start)), 4)) }
+                for (p in on?.later.orEmpty()) add(later(p, time(p.start), 2))
             }
-            note = if (on == null) "No programme guide covers this channel at the moment."
-            else "From ${session.guide?.credit}. Guides are kept by volunteers and can be wrong or late. Times are in this device's time zone."
+            note = if (on == null) tr("No programme guide covers this channel at the moment.")
+            else tr("Press a later programme to be reminded of it.") + " " + tr("From {0}. Guides are kept by volunteers and can be wrong or late. Times are in this device's time zone.", tr(session.guide?.credit.orEmpty()))
         }
         Menu.Picture -> {
-            title = "Picture size"
-            items = Aspect.entries.map { Item(it.title, it.detail, session.aspect == it, onClick = choose { session.choose(it) }) }
+            title = tr("Picture size")
+            items = Aspect.entries.map { Item(tr(it.title), tr(it.detail), session.aspect == it, onClick = choose { session.choose(it) }) }
         }
         Menu.Quality -> {
-            title = "Quality"
-            items = listOf(Item("Automatic", "Follows your connection", session.quality == null, onClick = choose { session.chooseQuality(null) })) +
+            title = tr("Quality")
+            items = listOf(Item(tr("Automatic"), tr("Follows your connection"), session.quality == null, onClick = choose { session.chooseQuality(null) })) +
                 session.qualities.map { h -> Item("${h}p", null, session.quality == h, onClick = choose { session.chooseQuality(h) }) }
         }
         Menu.Audio -> {
-            title = "Sound language"
+            title = tr("Sound language")
             items = session.audioTracks.mapIndexed { i, t -> Item(t.label, null, session.audio == i, onClick = choose { session.chooseAudio(i) }) }
         }
         Menu.Subtitles -> {
-            title = "Subtitles"
-            items = listOf(Item("Off", null, session.subtitle == null, onClick = choose { session.chooseSubtitle(null) })) +
+            title = tr("Subtitles")
+            items = listOf(Item(tr("Off"), null, session.subtitle == null, onClick = choose { session.chooseSubtitle(null) })) +
                 session.subtitleTracks.mapIndexed { i, t -> Item(t.label, null, session.subtitle == i, onClick = choose { session.chooseSubtitle(i) }) }
         }
         Menu.Sleep -> {
-            title = "Sleep timer"
+            title = tr("Sleep timer")
             val on = session.sleepAt != null
-            items = listOf(Item("Off", null, !on, onClick = choose { session.sleepIn(null) })) +
-                listOf(15, 30, 60, 90).map { m -> Item("$m minutes", null, false, onClick = choose { session.sleepIn(m) }) }
+            items = listOf(Item(tr("Off"), null, !on, onClick = choose { session.sleepIn(null) })) +
+                listOf(15, 30, 60, 90).map { m -> Item(tr("{0} minutes", m), null, false, onClick = choose { session.sleepIn(m) }) }
         }
         Menu.Cast -> {
-            title = "Cast to a TV"
+            title = tr("Cast to a TV")
             val now = session.remote
             val found = finder?.screens.orEmpty()
             items = buildList {
-                add(Item("This device", if (now == null) null else "Stop casting and watch here", now == null, onClick = choose { session.playOn(null) }))
-                for (screen in found) add(Item(screen.name, if (now === screen) "Playing there now" else null, now === screen, onClick = choose { session.playOn(screen) }))
+                add(Item(tr("This device"), if (now == null) null else tr("Stop casting and watch here"), now == null, onClick = choose { session.playOn(null) }))
+                for (screen in found) add(Item(screen.name, if (now === screen) tr("Playing there now") else null, now === screen, onClick = choose { session.playOn(screen) }))
             }
-            note = if (found.isEmpty()) "Looking for a Chromecast, or a TV with Chromecast built in, on this Wi-Fi."
-            else "The TV fetches the channel itself. Channels that only play with this app's own headers, or that refuse web players, won't start there."
+            note = if (found.isEmpty()) tr("Looking for a Chromecast, or a TV with Chromecast built in, on this Wi-Fi.")
+            else tr("The TV fetches the channel itself. Channels that only play with this app's own headers, or that refuse web players, won't start there.")
         }
     }
     if (finder != null) DisposableEffect(page == Menu.Cast) {
@@ -689,7 +702,7 @@ private fun OptionsMenu(session: PlayerSession, onBackground: (() -> Unit)?, fin
         ) {
             Row(Modifier.heightIn(min = 52.dp).padding(start = if (d.isTv) 28.dp else 10.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!d.isTv) {
-                    RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (page == Menu.Main) "Close options" else "Back to options", session::menuBack)
+                    RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (page == Menu.Main) tr("Close options") else tr("Back to options"), session::menuBack)
                     Spacer(Modifier.width(12.dp))
                 }
                 Txt(title, style = Type.title)
@@ -738,19 +751,19 @@ private fun Failed(channel: Channel, canZap: Boolean, checked: Boolean, onRetry:
         modifier.widthIn(max = 500.dp).surface(RoundedCornerShape(16.dp), Palette.Sheet).padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Txt("${channel.name} isn't answering", style = Type.title, maxLines = 2)
+        Txt(tr("{0} isn't answering", channel.name), style = Type.title, maxLines = 2)
         Spacer(Modifier.height(6.dp))
         Txt(
-            (if (channel.geoBlocked) "This stream is limited to viewers in its home country, or its broadcaster has taken it offline for now."
-            else "The broadcaster's stream is offline or busy right now. It often comes back later.") +
-                (if (checked) " The channel list was checked just now and has no newer link for it." else "") +
-                (if (channel.youtube != null) " Its official stream is also on YouTube." else ""),
+            (if (channel.geoBlocked) tr("This stream is limited to viewers in its home country, or its broadcaster has taken it offline for now.")
+            else tr("The broadcaster's stream is offline or busy right now. It often comes back later.")) +
+                (if (checked) " " + tr("The channel list was checked just now and has no newer link for it.") else "") +
+                (if (channel.youtube != null) " " + tr("Its official stream is also on YouTube.") else ""),
             color = Palette.Mist,
         )
         Spacer(Modifier.height(18.dp))
         Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            key("retry") { PillButton("Try again", onClick = onRetry, icon = Icons.Filled.Refresh, modifier = if (canZap) Modifier else Modifier.focusRequester(next)) }
-            if (canZap) key("next") { PillButton("Next channel", onClick = onNext, modifier = Modifier.focusRequester(next)) }
+            key("retry") { PillButton(tr("Try again"), onClick = onRetry, icon = Icons.Filled.Refresh, modifier = if (canZap) Modifier else Modifier.focusRequester(next)) }
+            if (canZap) key("next") { PillButton(tr("Next channel"), onClick = onNext, modifier = Modifier.focusRequester(next)) }
             channel.youtube?.let { url -> key("youtube") { PillButton("YouTube", onClick = { openYouTube(context, url) }, icon = Icons.Filled.PlayArrow) } }
         }
     }
@@ -759,7 +772,7 @@ private fun Failed(channel: Channel, canZap: Boolean, checked: Boolean, onRetry:
 
 /** Radio-style streams have no picture; show what is playing instead of a black screen. */
 @Composable
-private fun SoundOnly(channel: Channel, modifier: Modifier = Modifier, note: String = "Sound only") {
+private fun SoundOnly(channel: Channel, modifier: Modifier = Modifier, note: String = tr("Sound only")) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         LogoPlate(channel, Modifier.size(width = 240.dp, height = 135.dp).clip(RoundedCornerShape(14.dp)))
         Spacer(Modifier.height(14.dp))

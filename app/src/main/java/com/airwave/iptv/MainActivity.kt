@@ -1,5 +1,6 @@
 package com.airwave.iptv
 
+import com.airwave.iptv.data.tr
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
@@ -73,8 +74,22 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.airwave.iptv.data.Channel
+import com.airwave.iptv.data.Checker
+import com.airwave.iptv.data.Guide
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.airwave.iptv.data.Look
 import com.airwave.iptv.data.Repo
 import com.airwave.iptv.data.RepoState
@@ -85,6 +100,9 @@ import com.airwave.iptv.player.PlayerActivity
 import com.airwave.iptv.ui.Actions
 import com.airwave.iptv.ui.BrowseScreen
 import com.airwave.iptv.ui.FavouritesScreen
+import com.airwave.iptv.ui.Glyphs
+import com.airwave.iptv.ui.GuideScreen
+import com.airwave.iptv.ui.dueTakes
 import com.airwave.iptv.ui.HomeScreen
 import com.airwave.iptv.ui.Icon
 import com.airwave.iptv.ui.LocalContentStart
@@ -109,6 +127,10 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) takeOverFromLaunchScreen()
         enableEdgeToEdge(SystemBarStyle.dark(AndroidColor.TRANSPARENT), SystemBarStyle.dark(AndroidColor.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        // "Open on the last channel": only when the app is started afresh, and not when something else was asked for.
+        if (savedInstanceState == null && UserStore.resumes.value && Asks.pending.value == null) {
+            UserStore.recents.value.firstOrNull()?.let { Asks.pending.value = Ask.Watch(it) }
+        }
         setContent { AirwaveTheme { MainScreen() } }
     }
 
@@ -116,10 +138,35 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Repo.refreshIfStale() // a TV app can stay open for days; pick up list changes without a restart
         Updates.check(this) // asks the project's page at most once a day
+        Checker.menusInFront(this)
+        keepGuide()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = dueTakes(this, event) || super.dispatchKeyEvent(event)
+
+    private var guideJob: Job? = null
+
+    /** While the menus show, the cards say what is on: read once, looked at again each minute, fetched anew when old. */
+    private fun keepGuide() {
+        guideJob?.cancel()
+        guideJob = lifecycleScope.launch {
+            UserStore.guide.collectLatest { on ->
+                if (!on) { Guide.clear(); return@collectLatest }
+                Repo.state.first { it.catalog != null }
+                var round = 0
+                while (true) {
+                    if (round % 10 == 0) Guide.fill(mayDownload = Checker.unmetered(this@MainActivity)) else withContext(Dispatchers.Default) { Guide.tick() }
+                    round++
+                    delay(60_000)
+                }
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        guideJob?.cancel()
+        Checker.rest()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) rememberLookForLaunch()
     }
 
@@ -146,6 +193,7 @@ class MainActivity : ComponentActivity() {
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Filled.Home),
+    Guide("Guide", Glyphs.Schedule),
     Browse("Browse", Icons.Filled.Menu),
     Favourites("Favourites", Icons.Filled.Favorite),
     Search("Search", Icons.Filled.Search),
@@ -167,10 +215,10 @@ fun appActions(context: Context) = Actions(
     openGroup = { key -> context.startActivity(Intent(context, GridActivity::class.java).putExtra(GridActivity.GROUP, key)) },
     toggleFavourite = { channel: Channel ->
         if (channel.adult) {
-            Toast.makeText(context, "Adult channels are kept out of Favourites", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("Adult channels are kept out of Favourites"), Toast.LENGTH_SHORT).show()
         } else {
             val added = UserStore.toggleFavourite(channel.id)
-            Toast.makeText(context, if (added) "Added to Favourites" else "Removed from Favourites", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (added) tr("Added to Favourites") else tr("Removed from Favourites"), Toast.LENGTH_SHORT).show()
         }
     },
     refresh = { Repo.refresh() },
@@ -234,9 +282,9 @@ private fun MainPages(
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         if (catalog == null) {
             if (failed) {
-                Notice("Can't load channels", state.error.orEmpty(), Modifier.fillMaxSize()) {
+                Notice(tr("Can't load channels"), tr(state.error.orEmpty()), Modifier.fillMaxSize()) {
                     val retry = remember { FocusRequester() }
-                    PillButton("Try again", onClick = actions.refresh, icon = Icons.Filled.Refresh, modifier = Modifier.focusRequester(retry))
+                    PillButton(tr("Try again"), onClick = actions.refresh, icon = Icons.Filled.Refresh, modifier = Modifier.focusRequester(retry))
                     if (d.isTv) LaunchedEffect(Unit) { retry.requestWhenReady() }
                 }
             }
@@ -251,7 +299,13 @@ private fun MainPages(
                 is Ask.Watch -> {
                     // Adult channels open only from their own list, past its warning.
                     val channel = catalog.channel(ask.id)?.takeUnless { it.adult }
-                    val list = if (channel != null && channel in favourites) favourites else listOfNotNull(channel)
+                    // With others to zap through: the favourites, what was watched lately, or the Home row it is in.
+                    val list = when {
+                        channel == null -> emptyList()
+                        channel in favourites -> favourites
+                        channel in recents -> recents
+                        else -> catalog.home.firstOrNull { channel in it.channels }?.channels ?: listOf(channel)
+                    }
                     if (channel != null) actions.play(list, list.indexOf(channel))
                 }
                 is Ask.Find -> {
@@ -274,6 +328,7 @@ private fun MainPages(
             CompositionLocalProvider(LocalScreenBack provides screenBack) { Arriving(tab, Modifier.fillMaxSize()) { holder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Home -> HomeScreen(catalog, favourites, recents, favouriteSet, actions, firstCard)
+                    Tab.Guide -> GuideScreen(catalog, favouriteSet, actions)
                     Tab.Browse -> BrowseScreen(catalog, actions)
                     Tab.Favourites -> FavouritesScreen(favourites, recents, favouriteSet, actions)
                     Tab.Search -> SearchScreen(catalog, favouriteSet, actions, startWith = searchFor)
@@ -344,9 +399,9 @@ private fun Rail(selected: Tab, requesters: Map<Tab, FocusRequester>, onSelect: 
                 val active = tab == selected
                 Column(
                     Modifier
-                        .padding(vertical = 5.dp)
+                        .padding(vertical = 2.dp)
                         .focusRequester(requesters.getValue(tab))
-                        .pressable(press, label = tab.label, onFocus = { onSelect(tab) }, onClick = { onSelect(tab) })
+                        .pressable(press, label = tr(tab.label), onFocus = { onSelect(tab) }, onClick = { onSelect(tab) })
                         .width(76.dp)
                         .then(
                             when {
@@ -362,7 +417,7 @@ private fun Rail(selected: Tab, requesters: Map<Tab, FocusRequester>, onSelect: 
                     val tint = if (press.focused) Palette.Ink else if (active) Palette.Kasavu else Palette.Mist
                     Icon(tab.icon, tint, size = 22.dp)
                     Spacer(Modifier.height(3.dp))
-                    Txt(tab.label, style = Type.small, color = if (press.focused) Palette.Ink else if (active) Palette.Cotton else Palette.Mist, maxLines = 1)
+                    TabName(tr(tab.label), if (press.focused) Palette.Ink else if (active) Palette.Cotton else Palette.Mist)
                 }
             }
         }
@@ -374,6 +429,13 @@ private fun Rail(selected: Tab, requesters: Map<Tab, FocusRequester>, onSelect: 
 fun BrandMark(modifier: Modifier = Modifier) {
     Image(painterResource(R.drawable.brand_mark), contentDescription = null, modifier = modifier)
 }
+
+/** A menu entry's name, a little smaller where the language needs the room. */
+@Composable
+private fun TabName(name: String, color: Color) = BasicText(
+    name, style = Type.small.copy(color = color, textAlign = TextAlign.Center), maxLines = 1, softWrap = false,
+    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+)
 
 // ------------------------------------------------------ phone bottom bar
 
@@ -391,7 +453,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
             val chosen = animateFloatAsState(if (active) 1f else 0f, Motion.spec(Motion.BASE), label = "tab")
             val pill = Palette.ReedHi
             Column(
-                Modifier.weight(1f).fillMaxHeight().pressable(press, label = tab.label, onClick = { onSelect(tab) }),
+                Modifier.weight(1f).fillMaxHeight().pressable(press, label = tr(tab.label), onClick = { onSelect(tab) }),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -403,7 +465,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(tab.icon, if (active) Palette.Kasavu else Palette.Mist, size = 22.dp) }
                 Spacer(Modifier.height(1.dp))
-                Txt(tab.label, style = Type.small, color = if (active) Palette.Cotton else Palette.Mist, maxLines = 1)
+                TabName(tr(tab.label), if (active) Palette.Cotton else Palette.Mist)
             }
         }
     }

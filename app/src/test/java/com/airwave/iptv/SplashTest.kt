@@ -180,7 +180,7 @@ class SplashTest {
         assertEquals(1, splashes())
         rule.onNodeWithText("Settings").performClick()
         pass(100)
-        rule.onNodeWithText("Check for changes now").assertIsDisplayed()
+        rule.onNodeWithText("Animations").assertIsDisplayed()
         pass(600)
         assertEquals(0, splashes())
     }

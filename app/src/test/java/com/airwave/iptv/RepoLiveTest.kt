@@ -85,5 +85,21 @@ class RepoLiveTest {
         println("LIVE guide: Malayalam with a programme on now (${malayalam.size}): " + malayalam.joinToString { it.name })
         println("LIVE guide on device: " + File(context.cacheDir, "").listFiles()!!.filter { it.name.startsWith("guide-live") }.flatMap { it.listFiles()!!.toList() }.joinToString { "${it.name} ${it.length() / 1024} KB" })
         assertTrue("the public guides answer for a fair number of channels", covered.size > 100)
+
+        // The same for the cards and the guide page: all channels in one go, from what was just fetched and then as after a restart.
+        val t5 = System.currentTimeMillis()
+        kotlinx.coroutines.runBlocking { Guide.fill(mayDownload = true) }
+        println("LIVE board: ${Guide.board.value!!.schedules.size} channels, ${Guide.titles.value.size} with a title now, in ${System.currentTimeMillis() - t5} ms from memory")
+        val t6 = System.currentTimeMillis()
+        repeat(20) { Guide.tick() }
+        println("LIVE board: working out what is on takes ${(System.currentTimeMillis() - t6) / 20.0} ms")
+        assertTrue(Guide.titles.value.size > 100)
+
+        // Trying channels in the background, on real links from here: a small sample, to see the pace and that nothing is misjudged wholesale.
+        val sample = com.airwave.iptv.data.Checker.candidates(Repo.state.value.catalog!!, emptyList(), emptyList())
+        val t7 = System.currentTimeMillis()
+        kotlinx.coroutines.runBlocking { com.airwave.iptv.data.Checker.check(sample, byHand = true) }
+        val p = com.airwave.iptv.data.Checker.progress.value!!
+        println("LIVE check: ${p.done} of ${p.of} tried in ${(System.currentTimeMillis() - t7) / 1000} s, ${p.dead} don't answer from here, offline=${p.offline}")
     }
 }

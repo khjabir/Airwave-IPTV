@@ -76,7 +76,22 @@ object LinkProbe {
     fun order(streams: List<Stream>, scores: List<Int>): List<Stream> =
         streams.indices.sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it }).map { streams[it] }
 
-    private fun score(stream: Stream): Int = try {
+    /** Longer than before playing: nobody is waiting, and a slow link must not be taken for a dead one. */
+    private val patient: OkHttpClient by lazy {
+        Repo.http.newBuilder().callTimeout(9, TimeUnit.SECONDS).connectTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build()
+    }
+
+    /**
+     * Whether a channel can play here as far as its playlists tell: true when one of its links
+     * answers, false when every one refuses, null when some were merely slow.
+     */
+    fun answers(channel: Channel): Boolean? {
+        var slow = false
+        for (stream in channel.streams) when (score(stream, patient)) { DEAD -> {}; SLOW -> slow = true; else -> return true }
+        return if (slow) null else false
+    }
+
+    private fun score(stream: Stream, client: OkHttpClient = this.client): Int = try {
         val request = Request.Builder().url(stream.url).apply {
             stream.userAgent?.let { header("User-Agent", it) }
             stream.referrer?.let { header("Referer", it) }
